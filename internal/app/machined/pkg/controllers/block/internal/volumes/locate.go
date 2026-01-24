@@ -34,7 +34,7 @@ func LocateAndProvision(ctx context.Context, logger *zap.Logger, vc ManagerConte
 
 	// 2. Handle simple types (Tmpfs, Overlay, External, etc.)
 	// If handled, we return early.
-	if done := handleSimpleVolumeTypes(vc); done {
+	if handleSimpleVolumeTypes(vc) {
 		return nil
 	}
 
@@ -145,7 +145,7 @@ func locateDiskByDiskMatch(vc ManagerContext) (bool, error) {
 	var matchedDisks []string
 
 	for _, diskCtx := range vc.Disks {
-		matches, err := spec.Locator.DiskMatch.EvalBool(env, map[string]any{"disk": diskCtx.Disk})
+		matches, err := spec.Locator.DiskMatch.EvalBool(env, diskCtx.ToCELContext())
 		if err != nil {
 			return false, fmt.Errorf("error evaluating disk locator: %w", err)
 		}
@@ -205,11 +205,22 @@ func locateVolumeByMatch(vc ManagerContext) (bool, error) {
 			continue
 		}
 
-		matchContext := map[string]any{"volume": dv}
+		matchContext := map[string]any{
+			"volume":      dv,
+			"system_disk": false,
+		}
 
 		// Resolve the parent disk for CEL context
-		if disk := vc.FindDisk(cmp.Or(dv.ParentDevPath, dv.DevPath)); disk != nil {
-			matchContext["disk"] = disk
+		for _, diskCtx := range vc.Disks {
+			if diskCtx.Disk.DevPath == cmp.Or(dv.ParentDevPath, dv.DevPath) {
+				matchContext["disk"] = diskCtx.Disk
+
+				if val, ok := diskCtx.SystemDisk.Get(); ok {
+					matchContext["system_disk"] = val
+				}
+
+				break
+			}
 		}
 
 		matches, err := spec.Locator.Match.EvalBool(env, matchContext)
