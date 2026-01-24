@@ -448,6 +448,151 @@ func TestVolumeConfigValidate(t *testing.T) {
 			},
 		},
 		{
+			name: "tmpfs disallows disk selector",
+
+			cfg: func(t *testing.T) *block.VolumeConfigV1Alpha1 {
+				c := block.NewVolumeConfigV1Alpha1()
+				c.MetaName = constants.EphemeralPartitionLabel
+
+				vt := blockres.VolumeTypeTmpfs
+				c.VolumeType = &vt
+
+				require.NoError(t, c.ProvisioningSpec.DiskSelectorSpec.Match.UnmarshalText([]byte(`system_disk`)))
+				c.ProvisioningSpec.ProvisioningMinSize = block.MustByteSize("3GiB")
+
+				return c
+			},
+
+			expectedErrors: "disk selector is not allowed for volumeType \"tmpfs\"",
+		},
+		{
+			name: "tmpfs requires min size",
+
+			cfg: func(*testing.T) *block.VolumeConfigV1Alpha1 {
+				c := block.NewVolumeConfigV1Alpha1()
+				c.MetaName = constants.EphemeralPartitionLabel
+
+				vt := blockres.VolumeTypeTmpfs
+				c.VolumeType = &vt
+
+				return c
+			},
+
+			expectedErrors: "size (provisioning.minSize) is required for volumeType \"tmpfs\"",
+		},
+		{
+			name: "tmpfs disallows max size",
+
+			cfg: func(*testing.T) *block.VolumeConfigV1Alpha1 {
+				c := block.NewVolumeConfigV1Alpha1()
+				c.MetaName = constants.EphemeralPartitionLabel
+
+				vt := blockres.VolumeTypeTmpfs
+				c.VolumeType = &vt
+				c.ProvisioningSpec.ProvisioningMinSize = block.MustByteSize("3GiB")
+				c.ProvisioningSpec.ProvisioningMaxSize = block.MustSize("4GiB")
+
+				return c
+			},
+
+			expectedErrors: "max size is not allowed for volumeType \"tmpfs\"",
+		},
+		{
+			name: "tmpfs disallows encryption",
+
+			cfg: func(*testing.T) *block.VolumeConfigV1Alpha1 {
+				c := block.NewVolumeConfigV1Alpha1()
+				c.MetaName = constants.EphemeralPartitionLabel
+
+				vt := blockres.VolumeTypeTmpfs
+				c.VolumeType = &vt
+				c.ProvisioningSpec.ProvisioningMinSize = block.MustByteSize("3GiB")
+
+				c.EncryptionSpec.EncryptionProvider = blockres.EncryptionProviderLUKS2
+				c.EncryptionSpec.EncryptionKeys = []block.EncryptionKey{{
+					KeySlot: 0,
+					KeyStatic: &block.EncryptionKeyStatic{
+						KeyData: "topsecret",
+					},
+				}}
+
+				return c
+			},
+
+			expectedErrors: "encryption config is not allowed for volumeType \"tmpfs\"",
+		},
+		{
+			name: "tmpfs disallows filesystem, trim and scrub",
+
+			cfg: func(*testing.T) *block.VolumeConfigV1Alpha1 {
+				c := block.NewVolumeConfigV1Alpha1()
+				c.MetaName = constants.EphemeralPartitionLabel
+
+				vt := blockres.VolumeTypeTmpfs
+				c.VolumeType = &vt
+				c.ProvisioningSpec.ProvisioningMinSize = block.MustByteSize("3GiB")
+				c.FilesystemSpec.XFSSpec = &block.XFSSpec{}
+				c.TrimSpec = &block.TrimConfig{TrimEnabled: new(true)}
+				c.ScrubSpec = &block.ScrubConfig{ScrubEnabled: new(true)}
+
+				return c
+			},
+
+			expectedErrors: "filesystem config is not allowed for volumeType \"tmpfs\"\n" +
+				"trim config is not allowed for volumeType \"tmpfs\"\n" +
+				"scrub config is not allowed for volumeType \"tmpfs\"",
+		},
+		{
+			name: "tmpfs valid",
+
+			cfg: func(*testing.T) *block.VolumeConfigV1Alpha1 {
+				c := block.NewVolumeConfigV1Alpha1()
+				c.MetaName = constants.EphemeralPartitionLabel
+
+				vt := blockres.VolumeTypeTmpfs
+				c.VolumeType = &vt
+				c.ProvisioningSpec.ProvisioningMinSize = block.MustByteSize("3GiB")
+
+				return c
+			},
+		},
+		{
+			name: "state tmpfs valid",
+
+			cfg: func(*testing.T) *block.VolumeConfigV1Alpha1 {
+				c := block.NewVolumeConfigV1Alpha1()
+				c.MetaName = constants.StatePartitionLabel
+
+				vt := blockres.VolumeTypeTmpfs
+				c.VolumeType = &vt
+
+				return c
+			},
+		},
+		{
+			name: "state tmpfs rejects encryption",
+
+			cfg: func(*testing.T) *block.VolumeConfigV1Alpha1 {
+				c := block.NewVolumeConfigV1Alpha1()
+				c.MetaName = constants.StatePartitionLabel
+
+				vt := blockres.VolumeTypeTmpfs
+				c.VolumeType = &vt
+
+				c.EncryptionSpec.EncryptionProvider = blockres.EncryptionProviderLUKS2
+				c.EncryptionSpec.EncryptionKeys = []block.EncryptionKey{{
+					KeySlot: 0,
+					KeyStatic: &block.EncryptionKeyStatic{
+						KeyData: "topsecret",
+					},
+				}}
+
+				return c
+			},
+
+			expectedErrors: "encryption config is not allowed for volumeType \"tmpfs\"",
+		},
+		{
 			name: "valid",
 
 			cfg: func(t *testing.T) *block.VolumeConfigV1Alpha1 {

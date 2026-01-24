@@ -26,6 +26,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/types/v1alpha1"
 	"github.com/siderolabs/talos/pkg/machinery/config/validation"
 	"github.com/siderolabs/talos/pkg/machinery/constants"
+	"github.com/siderolabs/talos/pkg/machinery/imager/quirks"
 	"github.com/siderolabs/talos/pkg/machinery/resources/block"
 )
 
@@ -72,6 +73,24 @@ type VolumeConfigV1Alpha1 struct {
 	//   description: |
 	//     Name of the volume.
 	MetaName string `yaml:"name"`
+	//   description: |
+	//     Volume type.
+	//
+	//     Only supported for the `STATE` and `EPHEMERAL` volumes, defaults to `partition`.
+	//     With `tmpfs`, the volume is RAM-backed and its contents are volatile:
+	//     the machine configuration has to be supplied on each boot (e.g. via the kernel command line,
+	//     network or the platform), as it cannot be persisted to `STATE`.
+	//     The `EPHEMERAL` tmpfs size is set with `provisioning.minSize` (required), while the `STATE` tmpfs
+	//     has a fixed size.
+	//
+	//     Talos can still be installed to disk: the boot and `META` partitions are going to be created,
+	//     or run completely from memory without any modifications to the disk.
+	//
+	//     The volume type can only be chosen when the volume is created, not modified for a configured volume.
+	//   values:
+	//     - tmpfs
+	//     - partition
+	VolumeType *VolumeType `yaml:"volumeType,omitempty"`
 	//   description: |
 	//     The provisioning describes how the volume is provisioned.
 	ProvisioningSpec ProvisioningSpec `yaml:"provisioning,omitempty"`
@@ -256,16 +275,32 @@ func (s *VolumeConfigV1Alpha1) Validate(validation.RuntimeMode, ...validation.Op
 
 	validationErrors = errors.Join(validationErrors, s.validateVolumeConstraints())
 
-	extraWarnings, extraErrors := s.ProvisioningSpec.Validate(false, true)
-	warnings = append(warnings, extraWarnings...)
-	validationErrors = errors.Join(validationErrors, extraErrors)
+	vtype := block.VolumeTypePartition
+	if s.VolumeType != nil {
+		vtype = *s.VolumeType
+	}
 
-	extraWarnings, extraErrors = s.EncryptionSpec.Validate()
-	warnings = append(warnings, extraWarnings...)
-	validationErrors = errors.Join(validationErrors, extraErrors)
+	switch vtype {
+	case block.VolumeTypePartition:
+		extraWarnings, extraErrors := s.ProvisioningSpec.Validate(false, true)
+		warnings = append(warnings, extraWarnings...)
+		validationErrors = errors.Join(validationErrors, extraErrors)
 
-	if err := s.TrimSpec.Validate(); err != nil {
-		validationErrors = errors.Join(validationErrors, err)
+		extraWarnings, extraErrors = s.EncryptionSpec.Validate()
+		warnings = append(warnings, extraWarnings...)
+		validationErrors = errors.Join(validationErrors, extraErrors)
+
+		if err := s.TrimSpec.Validate(); err != nil {
+			validationErrors = errors.Join(validationErrors, err)
+		}
+
+	case block.VolumeTypeTmpfs:
+		validationErrors = errors.Join(validationErrors, s.validateTmpfsVolume(vtype))
+
+	case block.VolumeTypeDisk, block.VolumeTypeDirectory, block.VolumeTypeSymlink, block.VolumeTypeOverlay, block.VolumeTypeExternal:
+		fallthrough
+	default:
+		validationErrors = errors.Join(validationErrors, fmt.Errorf("unsupported volume type %q", vtype))
 	}
 
 	if err := s.ScrubSpec.Validate(); err != nil {
@@ -318,6 +353,71 @@ func (s *VolumeConfigV1Alpha1) validateVolumeConstraints() error {
 		if s.MountSpec != (MountSpec{}) && !ProvisioningRequested(s.Provisioning()) {
 			validationErrors = errors.Join(validationErrors, fmt.Errorf("mount config for the %q volume is only supported when it is provisioned onto a dedicated partition", s.MetaName))
 		}
+	}
+
+	return validationErrors
+}
+
+// validateTmpfsVolume validates the constraints specific to memory (tmpfs) volumes.
+func (s *VolumeConfigV1Alpha1) validateTmpfsVolume(vtype block.VolumeType) error {
+	var validationErrors error
+
+	// tmpfs is not backed by a block device: there is nothing to encrypt, format, trim or scrub.
+	if !s.EncryptionSpec.IsZero() {
+		validationErrors = errors.Join(validationErrors, fmt.Errorf("encryption config is not allowed for volumeType %q", vtype))
+	}
+
+	if !s.FilesystemSpec.IsZero() {
+		validationErrors = errors.Join(validationErrors, fmt.Errorf("filesystem config is not allowed for volumeType %q", vtype))
+	}
+
+	if s.TrimSpec != nil {
+		validationErrors = errors.Join(validationErrors, fmt.Errorf("trim config is not allowed for volumeType %q", vtype))
+	}
+
+	if s.ScrubSpec != nil {
+		validationErrors = errors.Join(validationErrors, fmt.Errorf("scrub config is not allowed for volumeType %q", vtype))
+	}
+
+	switch s.MetaName {
+	case constants.StatePartitionLabel:
+		// nothing to validate
+
+	case constants.EphemeralPartitionLabel:
+		validationErrors = errors.Join(validationErrors, s.validateTmpfsEphemeralProvisioning(vtype))
+
+	case constants.BootPartitionLabel, constants.BIOSGrubPartitionLabel, constants.EFIPartitionLabel, constants.MetaPartitionLabel, constants.ImageCachePartitionLabel:
+		fallthrough
+	default:
+		validationErrors = errors.Join(validationErrors, fmt.Errorf("volumeType %q is not allowed for the %q volume", vtype, s.MetaName))
+	}
+
+	return validationErrors
+}
+
+// validateTmpfsEphemeralProvisioning validates the provisioning of the tmpfs EPHEMERAL volume: only the size can be set.
+func (s *VolumeConfigV1Alpha1) validateTmpfsEphemeralProvisioning(vtype block.VolumeType) error {
+	var validationErrors error
+
+	if !s.ProvisioningSpec.DiskSelectorSpec.Match.IsZero() {
+		validationErrors = errors.Join(validationErrors, fmt.Errorf("disk selector is not allowed for volumeType %q", vtype))
+	}
+
+	if s.ProvisioningSpec.ProvisioningGrow != nil {
+		validationErrors = errors.Join(validationErrors, fmt.Errorf("grow is not allowed for volumeType %q", vtype))
+	}
+
+	if !s.ProvisioningSpec.ProvisioningMaxSize.IsZero() {
+		validationErrors = errors.Join(validationErrors, fmt.Errorf("max size is not allowed for volumeType %q", vtype))
+	}
+
+	minSize := quirks.New("").PartitionSizes().EphemeralMinSize()
+
+	switch {
+	case s.ProvisioningSpec.ProvisioningMinSize.IsZero():
+		validationErrors = errors.Join(validationErrors, fmt.Errorf("size (provisioning.minSize) is required for volumeType %q", vtype))
+	case s.ProvisioningSpec.ProvisioningMinSize.Value() < minSize:
+		validationErrors = errors.Join(validationErrors, fmt.Errorf("size (provisioning.minSize) cannot be less than %d bytes for volumeType %q", minSize, vtype))
 	}
 
 	return validationErrors
@@ -423,6 +523,15 @@ func (s *VolumeConfigV1Alpha1) Scrub() config.VolumeScrubConfig {
 	}
 
 	return s.ScrubSpec
+}
+
+// Type implements config.VolumeConfig interface.
+func (s *VolumeConfigV1Alpha1) Type() optional.Optional[block.VolumeType] {
+	if s.VolumeType == nil {
+		return optional.None[block.VolumeType]()
+	}
+
+	return optional.Some(*s.VolumeType)
 }
 
 // Validate the provisioning spec.

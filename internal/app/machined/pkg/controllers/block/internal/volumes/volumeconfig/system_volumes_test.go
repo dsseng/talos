@@ -932,3 +932,52 @@ func testTransformFunc(t *testing.T,
 
 	checkFunc(t, vc, err)
 }
+
+func TestStateTmpfsMatchesPartition(t *testing.T) {
+	t.Parallel()
+
+	transformer := volumeconfig.GetStateVolumeTransformer(nil, false, false, false)
+
+	mountSpec := func(t *testing.T, cfg *container.Container) block.MountSpec {
+		t.Helper()
+
+		resources, err := transformer(cfg)
+		require.NoError(t, err)
+		require.Len(t, resources, 1)
+
+		var spec block.MountSpec
+
+		testTransformFunc(t, resources[0].TransformFunc, func(t *testing.T, vc *block.VolumeConfig, err error) {
+			require.NoError(t, err)
+
+			spec = vc.TypedSpec().Mount
+		})
+
+		return spec
+	}
+
+	stateTmpfs := blockcfg.NewVolumeConfigV1Alpha1()
+	stateTmpfs.MetaName = constants.StatePartitionLabel
+	stateTmpfs.VolumeType = new(block.VolumeTypeTmpfs)
+
+	tmpfsCfg, err := container.New(baseCfg.DeepCopy(), stateTmpfs)
+	require.NoError(t, err)
+
+	partition := mountSpec(t, container.NewV1Alpha1(&baseCfg))
+	tmpfs := mountSpec(t, tmpfsCfg)
+
+	// the memory-backed STATE must stay as restricted as the partition it replaces
+	assert.Equal(t, partition.Secure, tmpfs.Secure)
+	assert.Equal(t, partition.NoExec, tmpfs.NoExec)
+	assert.Equal(t, partition.FileMode, tmpfs.FileMode)
+	assert.Equal(t, partition.UID, tmpfs.UID)
+	assert.Equal(t, partition.GID, tmpfs.GID)
+	assert.Equal(t, partition.SelinuxLabel, tmpfs.SelinuxLabel)
+	assert.Equal(t, partition.RecursiveRelabel, tmpfs.RecursiveRelabel)
+
+	assert.True(t, tmpfs.Secure)
+	assert.True(t, tmpfs.NoExec)
+
+	// the tmpfs is always bounded
+	require.NoError(t, block.ValidateTmpfsParameters(tmpfs.Parameters))
+}

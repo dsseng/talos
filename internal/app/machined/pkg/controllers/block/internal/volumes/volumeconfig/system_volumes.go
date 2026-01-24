@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/siderolabs/talos/internal/app/machined/pkg/controllers/block/internal/volumes"
 	"github.com/siderolabs/talos/internal/pkg/celmatch"
@@ -114,6 +115,26 @@ func GetEphemeralVolumeTransformer(inContainer bool) volumeConfigTransformer {
 		} else {
 			volumeConfigurator = func(vc *block.VolumeConfig) error {
 				extraVolumeConfig, _ := cfg.Volumes().ByName(constants.EphemeralPartitionLabel)
+
+				if extraVolumeConfig.Type().ValueOr(block.VolumeTypePartition) == block.VolumeTypeTmpfs {
+					// the size is required by the config validation (and it's at least the minimum EPHEMERAL size)
+					size := extraVolumeConfig.Provisioning().MinSize().ValueOr(quirks.New("").PartitionSizes().EphemeralMinSize())
+
+					return NewBuilder().
+						WithType(block.VolumeTypeTmpfs).
+						WithMount(block.MountSpec{
+							TargetPath:   constants.EphemeralMountPoint,
+							SelinuxLabel: selabel.Ephemeral(),
+							FileMode:     0o755,
+							UID:          0,
+							GID:          0,
+							Secure:       extraVolumeConfig.Mount().Secure(),
+							Parameters: []block.ParameterSpec{
+								block.NewStringParameter(block.TmpfsSizeParameter, strconv.FormatUint(size, 10)),
+							},
+						}).
+						Apply(vc.TypedSpec())
+				}
 
 				return NewBuilder().
 					WithType(block.VolumeTypePartition).
@@ -266,6 +287,18 @@ func manageStateNoConfig(encryptionMeta *runtime.MetaKey, isAgent bool) func(vc 
 func manageStateConfigPresent(cfg configconfig.Config, keySyncDeferred bool) func(vc *block.VolumeConfig) error {
 	return func(vc *block.VolumeConfig) error {
 		extraVolumeConfig, _ := cfg.Volumes().ByName(constants.StatePartitionLabel)
+
+		if extraVolumeConfig.Type().ValueOr(block.VolumeTypePartition) == block.VolumeTypeTmpfs {
+			mountSpec := stateMountSpec()
+			mountSpec.Parameters = []block.ParameterSpec{
+				block.NewStringParameter(block.TmpfsSizeParameter, strconv.FormatUint(quirks.New("").PartitionSizes().StateSize(), 10)),
+			}
+
+			return NewBuilder().
+				WithType(block.VolumeTypeTmpfs).
+				WithMount(mountSpec).
+				Apply(vc.TypedSpec())
+		}
 
 		encryptionConfig := extraVolumeConfig.Encryption()
 		if encryptionConfig == nil {
