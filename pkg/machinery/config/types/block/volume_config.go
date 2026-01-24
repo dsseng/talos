@@ -404,6 +404,54 @@ func validateTmpfsProvisioning(p ProvisioningSpec, vtype block.VolumeType, minim
 	return validationErrors
 }
 
+// validateTmpfsVolume validates the constraints specific to memory (tmpfs) volumes.
+func (s *VolumeConfigV1Alpha1) validateTmpfsVolume(vtype block.VolumeType) error {
+	var validationErrors error
+
+	// encryption is meaningless for a tmpfs-backed STATE.
+	if !s.EncryptionSpec.IsZero() {
+		validationErrors = errors.Join(validationErrors, fmt.Errorf("encryption config is not allowed for volumeType %q", vtype))
+	}
+
+	switch s.MetaName {
+	case constants.StatePartitionLabel:
+		// nothing to validate: the size of the STATE tmpfs is fixed, and provisioning is rejected by validateVolumeConstraints
+
+	case constants.EphemeralPartitionLabel:
+		if !s.ProvisioningSpec.DiskSelectorSpec.Match.IsZero() {
+			validationErrors = errors.Join(validationErrors, fmt.Errorf("disk selector is not allowed for volumeType %q", vtype))
+		}
+
+		if s.ProvisioningSpec.ProvisioningGrow != nil {
+			validationErrors = errors.Join(validationErrors, fmt.Errorf("grow is not allowed for volumeType %q", vtype))
+		}
+
+		// tmpfs memory is allocated on demand and can't be reserved, so there is no minimum size,
+		// and the size of the volume is the limit it can grow to
+		if !s.ProvisioningSpec.ProvisioningMinSize.IsZero() {
+			validationErrors = errors.Join(validationErrors, fmt.Errorf("min size is not allowed for volumeType %q: memory is not reserved, use max size to limit the size of the volume", vtype))
+		}
+
+		q := quirks.New("")
+
+		switch maxSize := s.ProvisioningSpec.ProvisioningMaxSize; {
+		case maxSize.IsZero():
+			validationErrors = errors.Join(validationErrors, fmt.Errorf("size (provisioning.maxSize) is required for volumeType %q", vtype))
+		case maxSize.IsRelative() || maxSize.IsNegative():
+			validationErrors = errors.Join(validationErrors, fmt.Errorf("size (provisioning.maxSize) must be an absolute size for volumeType %q", vtype))
+		case maxSize.Value() < q.PartitionSizes().EphemeralMinSize():
+			validationErrors = errors.Join(validationErrors, fmt.Errorf("size (provisioning.maxSize) cannot be less than %d bytes for volumeType %q", q.PartitionSizes().EphemeralMinSize(), vtype))
+		}
+
+	case constants.BootPartitionLabel, constants.BIOSGrubPartitionLabel, constants.EFIPartitionLabel, constants.MetaPartitionLabel, constants.ImageCachePartitionLabel:
+		fallthrough
+	default:
+		validationErrors = errors.Join(validationErrors, fmt.Errorf("volumeType %q is not allowed for the %q volume", vtype, s.MetaName))
+	}
+
+	return validationErrors
+}
+
 // ProvisioningRequested reports whether provisioning is explicitly configured for a volume.
 //
 // For the promotable system volumes (ETCD, CRI, KUBELET, LOG) this is the opt-in signal to place the

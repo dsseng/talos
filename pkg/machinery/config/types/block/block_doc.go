@@ -1222,6 +1222,17 @@ func (VolumeConfigV1Alpha1) Doc() *encoder.Doc {
 				},
 			},
 			{
+				Name:        "volumeType",
+				Type:        "VolumeType",
+				Note:        "",
+				Description: "Volume type.",
+				Comments:    [3]string{"" /* encoder.HeadComment */, "Volume type." /* encoder.LineComment */, "" /* encoder.FootComment */},
+				Values: []string{
+					"tmpfs",
+					"partition",
+				},
+			},
+			{
 				Name:        "provisioning",
 				Type:        "ProvisioningSpec",
 				Note:        "",
