@@ -30,6 +30,7 @@ var (
 	registryMirrorFlagName    = "registry-mirror"
 	networkMTUFlagName        = "mtu"
 	networkCIDRFlagName       = "cidr"
+	networkCIDRv6FlagName     = "cidr-v6"
 	talosVersionFlagName      = "talos-version"
 	withPQCFlagName           = "with-pqc"
 
