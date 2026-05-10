@@ -134,6 +134,7 @@ talosctl cluster create dev [flags]
       --arch string                                   cluster architecture (default "amd64")
       --bad-rtc[=true|false]                          launch VM with bad RTC state
       --cidr string                                   CIDR of the cluster network (IPv4, ULA network for IPv6 is derived in automated way) (default "10.5.0.0/24")
+      --cidr-v6 string                                CIDR of the cluster network for IPv6 (optional, overrides automatic ULA derivation)
       --cni-bin-path strings                          search path for CNI binaries (default [/home/user/.talos/cni/bin])
       --cni-bundle-url string                         URL to download CNI bundle from (default "https://github.com/siderolabs/talos/releases/download/v1.15.0-beta.0/talosctl-cni-bundle-${ARCH}.tar.gz")
       --cni-cache-dir string                          CNI cache directory path (default "/home/user/.talos/cni/cache")
@@ -316,7 +317,8 @@ talosctl cluster create qemu [flags]
 ### Options
 
 ```
-      --cidr string                              CIDR of the cluster network (default "10.5.0.0/24")
+      --cidr string                              CIDR of the cluster network (IPv4, ULA network for IPv6 is derived in automated way) (default "10.5.0.0/24")
+      --cidr-v6 string                           CIDR of the cluster network for IPv6 (optional, overrides automatic ULA derivation)
       --config-patch stringArray                 patch generated machineconfigs (applied to all node types), use @file to read a patch from file
       --config-patch-controlplanes stringArray   patch generated machineconfigs (applied to 'controlplane' type)
       --config-patch-workers stringArray         patch generated machineconfigs (applied to 'worker' type)
