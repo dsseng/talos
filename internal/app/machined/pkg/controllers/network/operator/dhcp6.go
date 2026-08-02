@@ -164,6 +164,11 @@ func (d *DHCP6) LLDPNeighborSpecs() []network.LLDPNeighborSpec {
 	return nil
 }
 
+// OperatorSpecs implements Operator interface.
+func (d *DHCP6) OperatorSpecs() []network.OperatorSpecSpec {
+	return nil
+}
+
 func (d *DHCP6) parseReply(reply *dhcpv6.Message) (renewInterval time.Duration) {
 	specs := dhcpparse.ParseDHCP6Reply(reply, d.linkName, !d.skipHostnameRequest)
 
