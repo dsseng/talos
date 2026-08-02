@@ -89,6 +89,10 @@ func (ctrl *OperatorSpecController) Outputs() []controller.Output {
 			Type: network.LLDPNeighborStatusType,
 			Kind: controller.OutputExclusive,
 		},
+		{
+			Type: network.OperatorSpecType,
+			Kind: controller.OutputShared,
+		},
 	}
 }
 
@@ -388,6 +392,23 @@ func (ctrl *OperatorSpecController) reconcileOperatorOutputs(ctx context.Context
 			}
 		}
 
+		for _, operatorSpec := range op.Operator.OperatorSpecs() {
+			if err := safe.WriterModify(
+				ctx, r,
+				network.NewOperatorSpec(
+					network.ConfigNamespaceName,
+					fmt.Sprintf("%s/%s", op.Operator.Prefix(), network.OperatorID(operatorSpec)),
+				),
+				func(r *network.OperatorSpec) error {
+					*r.TypedSpec() = operatorSpec
+
+					return nil
+				},
+			); err != nil {
+				return fmt.Errorf("error applying spec: %w", err)
+			}
+		}
+
 		if neighbors := op.Operator.LLDPNeighborSpecs(); len(neighbors) > 0 {
 			if err := safe.WriterModify(
 				ctx, r,
@@ -414,6 +435,7 @@ func (ctrl *OperatorSpecController) reconcileOperatorOutputs(ctx context.Context
 				network.HostnameSpecType,
 				network.ResolverSpecType,
 				network.TimeServerSpecType,
+				network.OperatorSpecType,
 			}, func(t resource.Type) resource.Kind {
 				return resource.NewMetadata(network.ConfigNamespaceName, t, "", resource.VersionUndefined)
 			}),
