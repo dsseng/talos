@@ -8,8 +8,11 @@ import (
 	"fmt"
 
 	"github.com/rivo/tview"
+	"github.com/siderolabs/gen/optional"
 
 	"github.com/siderolabs/talos/internal/pkg/dashboard/resourcedata"
+	"github.com/siderolabs/talos/pkg/machinery/constants"
+	"github.com/siderolabs/talos/pkg/machinery/resources/block"
 	"github.com/siderolabs/talos/pkg/machinery/resources/cluster"
 	"github.com/siderolabs/talos/pkg/machinery/resources/hardware"
 	"github.com/siderolabs/talos/pkg/machinery/resources/runtime"
@@ -24,6 +27,10 @@ type talosInfoData struct {
 	ready           string
 	numMachinesText string
 	secureBootState string
+
+	// types of the STATE and EPHEMERAL volumes, if known
+	stateVolumeType     optional.Optional[block.VolumeType]
+	ephemeralVolumeType optional.Optional[block.VolumeType]
 
 	machineIDSet map[string]struct{}
 }
@@ -119,6 +126,42 @@ func (widget *TalosInfo) updateNodeData(data resourcedata.Data) {
 		}
 
 		nodeData.numMachinesText = fmt.Sprintf("(%d machine%s)", len(nodeData.machineIDSet), suffix)
+	case *block.VolumeStatus:
+		volumeType := optional.Some(res.TypedSpec().Type)
+		if data.Deleted {
+			volumeType = optional.None[block.VolumeType]()
+		}
+
+		switch res.Metadata().ID() {
+		case constants.StatePartitionLabel:
+			nodeData.stateVolumeType = volumeType
+		case constants.EphemeralPartitionLabel:
+			nodeData.ephemeralVolumeType = volumeType
+		}
+	}
+}
+
+// ephemeralMode describes which of the STATE and EPHEMERAL volumes are in memory.
+func (d *talosInfoData) ephemeralMode() string {
+	stateType, stateOk := d.stateVolumeType.Get()
+	ephemeralType, ephemeralOk := d.ephemeralVolumeType.Get()
+
+	if !stateOk || !ephemeralOk {
+		return notAvailable
+	}
+
+	stateInMemory := stateType == block.VolumeTypeTmpfs
+	ephemeralInMemory := ephemeralType == block.VolumeTypeTmpfs
+
+	switch {
+	case stateInMemory && ephemeralInMemory:
+		return "yes (STATE + EPHEMERAL on tmpfs)"
+	case stateInMemory:
+		return "STATE only (tmpfs)"
+	case ephemeralInMemory:
+		return "EPHEMERAL only (tmpfs)"
+	default:
+		return "no"
 	}
 }
 
@@ -170,6 +213,10 @@ func (widget *TalosInfo) redraw() {
 			{
 				Name:  "SECUREBOOT",
 				Value: data.secureBootState,
+			},
+			{
+				Name:  "EPHEMERAL",
+				Value: data.ephemeralMode(),
 			},
 		},
 	}
