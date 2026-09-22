@@ -359,6 +359,15 @@ func (ctrl *VolumeManagerController) Run(ctx context.Context, r controller.Runti
 				volumeStatus.TypedSpec().ParentID = vc.TypedSpec().ParentID
 
 				volumeStatuses[vc.Metadata().ID()] = volumeStatus
+			} else if volumeStatus.TypedSpec().Type != vc.TypedSpec().Type {
+				// volume type changed at runtime (e.g. switching to a memory-backed STATE
+				// after the machine config is acquired); reset the locate state so the
+				// new type is fully reconciled.
+				*volumeStatus.TypedSpec() = block.VolumeStatusSpec{
+					Phase:    block.VolumePhaseWaiting,
+					Type:     vc.TypedSpec().Type,
+					ParentID: vc.TypedSpec().ParentID,
+				}
 			}
 
 			// External mount settings remain mutable after provisioning, so consumers always reconcile
