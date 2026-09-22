@@ -108,6 +108,46 @@ The document doesn't apply to the images pulled by CRI (Kubernetes pods).
 `trustd` now listens on the node addresses and `127.0.0.1` instead of all addresses. It reacts to node address changes.
 The SideroLink address and the Kubernetes pod and service addresses are excluded.
 """
+    [notes.ephemeralNode]
+        title = "Ephemeral Talos Node (tmpfs STATE and EPHEMERAL)"
+        description = """\
+Both the `STATE` and `EPHEMERAL` system volumes can now be backed by `tmpfs` instead of a disk
+partition, turning a node into a fully ephemeral machine.
+
+Enable per volume with a `VolumeConfig` document:
+
+```yaml
+apiVersion: v1alpha1
+kind: VolumeConfig
+name: STATE
+volumeType: tmpfs
+---
+apiVersion: v1alpha1
+kind: VolumeConfig
+name: EPHEMERAL
+volumeType: tmpfs
+provisioning:
+  minSize: 3GiB
+```
+
+- `STATE: tmpfs` uses a fixed 100 MiB tmpfs; no `provisioning` or `encryption` may be configured.
+- `EPHEMERAL: tmpfs` requires `provisioning.minSize` of at least 2GiB, `diskSelector`, `grow`,
+  `maxSize`, and `encryption` are also unsupported.
+- Talos can still be installed to disk: the boot partition and `META` are created on the disk and
+  the machine boots from it, while `STATE` and `EPHEMERAL` stay in memory. Without an install target
+  in the machine config, the install is skipped and Talos runs entirely from memory, booted from
+  the original boot media on every boot; in this case there is no `META` partition.
+- Machine configuration must be supplied on every boot via kernel cmdline, platform metadata,
+  or the maintenance API - it is not persisted when `STATE` is in RAM. `talosctl apply-config` in
+  the `auto`/`no-reboot` modes is accepted, while `staged` is not supported, because no config
+  persists through the reboot.
+- The volume type can only be chosen on creation. In particular, a `tmpfs` `STATE` cannot be enabled
+  on a node which already has a `STATE` partition on disk: it must first be wiped.
+- The node joins the cluster with a freshly generated identity each boot; this is intended for
+  workers and single-node clusters where ephemerality is the goal. Production multi-node control
+  planes should keep `STATE` + etcd data on disk.
+- The `talosctl dashboard` indicates if a node is running in ephemeral mode.
+"""
 
     [notes.20_flannel]
         title = "Flannel"
