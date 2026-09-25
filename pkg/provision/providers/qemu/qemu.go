@@ -83,10 +83,10 @@ func (p *provisioner) GenOptions(clusterReq provision.ClusterRequest, contract *
 				documents = append(documents, dhcp4Config)
 			}
 
-			if hasIPv6 {
-				dhcp6Config := networkcfg.NewDHCPv6ConfigV1Alpha1("net0")
-				documents = append(documents, dhcp6Config)
-			}
+			// if hasIPv6 {
+			// 	dhcp6Config := networkcfg.NewDHCPv6ConfigV1Alpha1("net0")
+			// 	documents = append(documents, dhcp6Config)
+			// }
 		}
 
 		ctr, err := container.New(documents...)
