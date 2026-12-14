@@ -12,6 +12,7 @@ import (
 
 	"github.com/siderolabs/talos/internal/app/machined/pkg/runtime"
 	machineapi "github.com/siderolabs/talos/pkg/machinery/api/machine"
+	"github.com/siderolabs/talos/pkg/machinery/config/config"
 	"github.com/siderolabs/talos/pkg/machinery/config/machine"
 	"github.com/siderolabs/talos/pkg/machinery/constants"
 	"github.com/siderolabs/talos/pkg/machinery/imager/imageropts"
@@ -147,6 +148,26 @@ func (*Sequencer) Initialize(r runtime.Runtime) []runtime.Phase {
 	return phases
 }
 
+// hasInstallTarget reports whether the machine configuration defines where to install Talos.
+//
+// If the target is not defined, the installation is not performed.
+// If the disk selector is invalid, the install is not skipped, so that the install task reports the error.
+func hasInstallTarget(cfg config.Config) bool {
+	if cfg.Machine() == nil {
+		return false
+	}
+
+	install := cfg.Machine().Install()
+
+	if install.Disk() != "" {
+		return true
+	}
+
+	expr, err := install.DiskMatchExpression()
+
+	return err != nil || expr != nil
+}
+
 // Install is the install sequence.
 func (*Sequencer) Install(r runtime.Runtime) []runtime.Phase {
 	phases := PhaseList{}
@@ -162,9 +183,9 @@ func (*Sequencer) Install(r runtime.Runtime) []runtime.Phase {
 			return nil
 		}
 
-		// If no Install config is present, skip the install sequence entirely.
-		if r.Config() != nil &&
-			(r.Config().Machine().Install() == nil && r.Config().UnattendedInstallConfig() == nil) {
+		// If no Install target is present (the config has a default), skip the install sequence entirely.
+		// A staged upgrade has its own options saved in META, so it doesn't depend on the install config.
+		if r.Config() != nil && !r.State().Machine().IsInstallStaged() && !hasInstallTarget(r.Config()) {
 			return nil
 		}
 
