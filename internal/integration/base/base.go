@@ -106,6 +106,11 @@ type TalosSuite struct {
 	// EphemeralNode marks that every node in the cluster is fully ephemeral:
 	// STATE and EPHEMERAL volumes are backed by tmpfs and wiped on reboot.
 	EphemeralNode bool
+	// EphemeralNoInstall marks that the ephemeral nodes are not installed to disk, but run purely
+	// from memory (booted from the kernel passed by the hypervisor on each boot).
+	//
+	// Without it, the ephemeral nodes are installed to disk (boot partition and META), and boot from it.
+	EphemeralNoInstall bool
 	// EphemeralWorkers marks that worker nodes (only) are fully ephemeral:
 	// STATE and EPHEMERAL volumes on workers are backed by tmpfs and wiped on reboot,
 	// while control plane nodes keep disk-backed volumes.

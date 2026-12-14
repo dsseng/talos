@@ -78,6 +78,14 @@ func (suite *EphemeralWorkersSuite) TestWorkerVolumesAreMemory() {
 	}
 }
 
+// TestWorkersInstalledToDisk asserts that the ephemeral workers are installed to disk and booted from it.
+func (suite *EphemeralWorkersSuite) TestWorkersInstalledToDisk() {
+	nodes := suite.DiscoverNodeInternalIPsByType(suite.ctx, machine.TypeWorker)
+	suite.Require().NotEmpty(nodes)
+
+	VerifyInstalledToDisk(suite.ctx, nodes, &suite.K8sSuite)
+}
+
 // TestWorkerDataWipedOnReboot writes a marker file under /var on a worker,
 // reboots it and asserts the marker is gone while the node rejoins the cluster.
 func (suite *EphemeralWorkersSuite) TestWorkerDataWipedOnReboot() {
