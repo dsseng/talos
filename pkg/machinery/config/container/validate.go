@@ -164,7 +164,7 @@ func (container *Container) runtimeValidate(ctx context.Context, st state.State,
 		}
 	}
 
-	if err := container.runtimeValidateContainer(ctx, st); err != nil {
+	if err := container.runtimeValidateContainer(ctx, st, mode); err != nil {
 		multiErr = multierror.Append(multiErr, err)
 	}
 
@@ -383,10 +383,22 @@ func workloadMemoryLimitWarnings(roots []workloadMemoryRoot, capacity, reserved 
 // VolumeConfig document has been removed while the volume is still backed by a live dedicated
 // partition. The per-document VolumeConfig.RuntimeValidate cannot catch this because a removed
 // document is no longer part of the container.
-func (container *Container) runtimeValidateContainer(ctx context.Context, st state.State) error {
+func (container *Container) runtimeValidateContainer(ctx context.Context, st state.State, mode validation.RuntimeMode) error {
 	var errs *multierror.Error
 
 	volumes := container.Volumes()
+
+	for _, name := range []string{constants.StatePartitionLabel, constants.EphemeralPartitionLabel} {
+		if _, present := volumes.ByName(name); present {
+			// the document is still present: VolumeConfig.RuntimeValidate handles any type conflict.
+			continue
+		}
+
+		// with the document removed, the volume falls back to the default (partition) type.
+		if err := configconfig.ValidateSystemVolumeTypeChange(ctx, st, mode, name, block.VolumeTypePartition); err != nil {
+			errs = multierror.Append(errs, fmt.Errorf("%w; the VolumeConfig document cannot be removed", err))
+		}
+	}
 
 	for _, name := range configconfig.PromotableSystemVolumeNames {
 		if _, present := volumes.ByName(name); present {

@@ -404,6 +404,9 @@ func ProvisioningRequested(p config.VolumeProvisioningConfig) bool {
 
 // RuntimeValidate implements config.RuntimeValidator interface.
 //
+// For the STATE and EPHEMERAL volumes it enforces "create-only" semantics for the volume type: an established
+// volume can't be switched between a disk partition and tmpfs (see config.ValidateSystemVolumeTypeChange).
+//
 // For the promotable system volumes (ETCD, CRI, KUBELET, LOG) it enforces "create-only" semantics: the
 // backing of the volume — a directory under EPHEMERAL vs. a dedicated partition — is fixed at cluster
 // creation and cannot be changed on an already-provisioned node. Migrating an existing system volume
@@ -414,7 +417,11 @@ func ProvisioningRequested(p config.VolumeProvisioningConfig) bool {
 // otherwise) against the actual VolumeStatus. If the volume is not established yet (cluster creation
 // or boot, before the volume manager has processed it) there is nothing to conflict with, so it is
 // allowed.
-func (s *VolumeConfigV1Alpha1) RuntimeValidate(ctx context.Context, st state.State, _ validation.RuntimeMode, _ ...validation.Option) ([]string, error) {
+func (s *VolumeConfigV1Alpha1) RuntimeValidate(ctx context.Context, st state.State, mode validation.RuntimeMode, _ ...validation.Option) ([]string, error) {
+	if s.MetaName == constants.StatePartitionLabel || s.MetaName == constants.EphemeralPartitionLabel {
+		return nil, config.ValidateSystemVolumeTypeChange(ctx, st, mode, s.MetaName, s.Type().ValueOr(block.VolumeTypePartition))
+	}
+
 	if !slices.Contains(config.PromotableSystemVolumeNames, s.MetaName) {
 		return nil, nil
 	}

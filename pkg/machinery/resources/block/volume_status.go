@@ -109,6 +109,27 @@ func (s *VolumeStatusSpec) IsReady() bool {
 	return s.Phase == VolumePhaseReady
 }
 
+// IsEstablished returns true if the volume backing has been located or created.
+//
+// Once established, the volume type is fixed until the volume is closed (e.g. on reboot or reset):
+// a failed volume is considered established if it failed after being located.
+func (s *VolumeStatusSpec) IsEstablished() bool {
+	phase := s.Phase
+	if phase == VolumePhaseFailed {
+		phase = s.PreFailPhase
+	}
+
+	switch phase {
+	case VolumePhaseLocated, VolumePhaseProvisioned, VolumePhasePrepared, VolumePhaseReady:
+		return true
+	case VolumePhaseWaiting, VolumePhaseFailed, VolumePhaseMissing, VolumePhaseClosed:
+		return false
+	}
+
+	// unknown phase, so stay on the safe side
+	return true
+}
+
 // IsPending returns true if the volume is still going to be provisioned.
 //
 // Volumes which are ready, missing or closed are not pending.

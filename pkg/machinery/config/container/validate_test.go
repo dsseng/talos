@@ -632,6 +632,103 @@ func TestRuntimeValidateSystemVolumeBacking(t *testing.T) {
 	}
 }
 
+func TestRuntimeValidateSystemVolumeTypeChange(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name string
+
+		// tmpfsDocument controls whether the EPHEMERAL VolumeConfig document with volumeType tmpfs is present.
+		tmpfsDocument bool
+		inContainer   bool
+
+		currentType  blockres.VolumeType
+		currentPhase blockres.VolumePhase
+
+		expectedErrorContains string
+	}{
+		{
+			name:          "removing the tmpfs document of a ready tmpfs volume is rejected",
+			tmpfsDocument: false,
+			currentType:   blockres.VolumeTypeTmpfs,
+			currentPhase:  blockres.VolumePhaseReady,
+
+			expectedErrorContains: `the type of the "EPHEMERAL" system volume cannot be changed at runtime (current: tmpfs, requested: partition); ` +
+				`the VolumeConfig document cannot be removed`,
+		},
+		{
+			name:          "adding the tmpfs document to a ready partition volume is rejected",
+			tmpfsDocument: true,
+			currentType:   blockres.VolumeTypePartition,
+			currentPhase:  blockres.VolumePhaseReady,
+
+			expectedErrorContains: `the type of the "EPHEMERAL" system volume cannot be changed at runtime (current: partition, requested: tmpfs)`,
+		},
+		{
+			name:          "keeping the tmpfs document is allowed",
+			tmpfsDocument: true,
+			currentType:   blockres.VolumeTypeTmpfs,
+			currentPhase:  blockres.VolumePhaseReady,
+		},
+		{
+			name:          "no document for a partition volume is allowed",
+			tmpfsDocument: false,
+			currentType:   blockres.VolumeTypePartition,
+			currentPhase:  blockres.VolumePhaseReady,
+		},
+		{
+			name:          "container mode ignores the volume type",
+			tmpfsDocument: true,
+			inContainer:   true,
+			currentType:   blockres.VolumeTypeDirectory,
+			currentPhase:  blockres.VolumePhaseReady,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := context.Background()
+			st := state.WrapCore(inmem.NewState())
+
+			vs := blockres.NewVolumeStatus(blockres.NamespaceName, constants.EphemeralPartitionLabel)
+			vs.TypedSpec().Type = test.currentType
+			vs.TypedSpec().Phase = test.currentPhase
+			require.NoError(t, st.Create(ctx, vs))
+
+			var documents []config.Document
+
+			if test.tmpfsDocument {
+				vc := block.NewVolumeConfigV1Alpha1()
+				vc.MetaName = constants.EphemeralPartitionLabel
+				vc.VolumeType = new(blockres.VolumeTypeTmpfs)
+				vc.ProvisioningSpec.ProvisioningMinSize = block.MustByteSize("3GiB")
+
+				documents = append(documents, vc)
+			}
+
+			ctr, err := container.New(documents...)
+			require.NoError(t, err)
+
+			_, err = ctr.ValidateAtRuntime(ctx, st, validationMode{inContainer: test.inContainer})
+
+			if test.inContainer {
+				// container mode has unrelated requirements (e.g. hostDNS), only check the volume type isn't reported
+				if err != nil {
+					require.NotContains(t, err.Error(), "system volume")
+				}
+
+				return
+			}
+
+			if test.expectedErrorContains == "" {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, test.expectedErrorContains)
+			}
+		})
+	}
+}
+
 type validationMode struct {
 	inContainer bool
 }
