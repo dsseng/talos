@@ -18,6 +18,8 @@ import (
 	"github.com/siderolabs/talos/internal/app/machined/pkg/runtime/logging"
 	"github.com/siderolabs/talos/internal/app/machined/pkg/runtime/v1alpha1/platform/metal"
 	machineapi "github.com/siderolabs/talos/pkg/machinery/api/machine"
+	"github.com/siderolabs/talos/pkg/machinery/config/container"
+	"github.com/siderolabs/talos/pkg/machinery/config/types/v1alpha1"
 )
 
 func TestNewSequencer(t *testing.T) {
@@ -227,6 +229,50 @@ func TestPhaseList_AppendWhen(t *testing.T) {
 			if tt.p = tt.p.AppendWhen(tt.args.when, tt.args.name, tt.args.tasks...); !slices.EqualFunc(tt.p, tt.want, cmp) {
 				t.Errorf("PhaseList.AppendWhen() = %v, want %v", tt.p, tt.want)
 			}
+		})
+	}
+}
+
+func TestHasInstallTarget(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name     string
+		machine  *v1alpha1.MachineConfig
+		expected bool
+	}{
+		{
+			name:    "no machine config",
+			machine: nil,
+		},
+		{
+			name:    "no install section",
+			machine: &v1alpha1.MachineConfig{},
+		},
+		{
+			name:    "install section without a target",
+			machine: &v1alpha1.MachineConfig{MachineInstall: &v1alpha1.InstallConfig{InstallImage: "ghcr.io/siderolabs/installer:latest"}}, //nolint:staticcheck
+		},
+		{
+			name:     "install disk",
+			machine:  &v1alpha1.MachineConfig{MachineInstall: &v1alpha1.InstallConfig{InstallDisk: "/dev/sda"}}, //nolint:staticcheck
+			expected: true,
+		},
+		{
+			name: "install disk selector",
+			machine: &v1alpha1.MachineConfig{MachineInstall: &v1alpha1.InstallConfig{ //nolint:staticcheck
+				InstallImage:        "ghcr.io/siderolabs/installer:latest",
+				InstallDiskSelector: &v1alpha1.InstallDiskSelector{Model: "QEMU*"},
+			}},
+			expected: true,
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := container.NewV1Alpha1(&v1alpha1.Config{ConfigVersion: "v1alpha1", MachineConfig: tt.machine})
+
+			assert.Equal(t, tt.expected, hasInstallTarget(cfg))
 		})
 	}
 }
