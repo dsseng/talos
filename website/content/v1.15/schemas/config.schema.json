@@ -1196,13 +1196,13 @@
         },
         "volumeType": {
           "enum": [
-            "memory",
+            "tmpfs",
             "partition"
           ],
           "title": "volumeType",
-          "description": "Volume type.\n",
-          "markdownDescription": "Volume type.",
-          "x-intellij-html-description": "\u003cp\u003eVolume type.\u003c/p\u003e\n"
+          "description": "Volume type.\n\nOnly supported for the STATE and EPHEMERAL volumes, defaults to partition.\nWith tmpfs, the volume is backed by memory and its contents are lost on every reboot:\nthe machine configuration has to be supplied on each boot (e.g. via the kernel command line\nor the platform), as it can’t be persisted to STATE.\nThe EPHEMERAL tmpfs size is set with provisioning.minSize.\n\nTalos can still be installed to disk (the boot partition and META are created on the disk),\nor run purely from memory without an install.\n\nThe volume type can only be chosen when the volume is created: it can’t be changed for a volume\nwhich is already in use.\n",
+          "markdownDescription": "Volume type.\n\nOnly supported for the `STATE` and `EPHEMERAL` volumes, defaults to `partition`.\nWith `tmpfs`, the volume is backed by memory and its contents are lost on every reboot:\nthe machine configuration has to be supplied on each boot (e.g. via the kernel command line\nor the platform), as it can't be persisted to `STATE`.\nThe `EPHEMERAL` tmpfs size is set with `provisioning.minSize`.\n\nTalos can still be installed to disk (the boot partition and `META` are created on the disk),\nor run purely from memory without an install.\n\nThe volume type can only be chosen when the volume is created: it can't be changed for a volume\nwhich is already in use.",
+          "x-intellij-html-description": "\u003cp\u003eVolume type.\u003c/p\u003e\n\n\u003cp\u003eOnly supported for the \u003ccode\u003eSTATE\u003c/code\u003e and \u003ccode\u003eEPHEMERAL\u003c/code\u003e volumes, defaults to \u003ccode\u003epartition\u003c/code\u003e.\nWith \u003ccode\u003etmpfs\u003c/code\u003e, the volume is backed by memory and its contents are lost on every reboot:\nthe machine configuration has to be supplied on each boot (e.g. via the kernel command line\nor the platform), as it can\u0026rsquo;t be persisted to \u003ccode\u003eSTATE\u003c/code\u003e.\nThe \u003ccode\u003eEPHEMERAL\u003c/code\u003e tmpfs size is set with \u003ccode\u003eprovisioning.minSize\u003c/code\u003e.\u003c/p\u003e\n\n\u003cp\u003eTalos can still be installed to disk (the boot partition and \u003ccode\u003eMETA\u003c/code\u003e are created on the disk),\nor run purely from memory without an install.\u003c/p\u003e\n\n\u003cp\u003eThe volume type can only be chosen when the volume is created: it can\u0026rsquo;t be changed for a volume\nwhich is already in use.\u003c/p\u003e\n"
         },
         "provisioning": {
           "$ref": "#/$defs/block.ProvisioningSpec",

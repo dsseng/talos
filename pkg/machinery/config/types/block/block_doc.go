@@ -1311,7 +1311,7 @@ func (VolumeConfigV1Alpha1) Doc() *encoder.Doc {
 				Name:        "volumeType",
 				Type:        "VolumeType",
 				Note:        "",
-				Description: "Volume type.",
+				Description: "Volume type.\n\nOnly supported for the `STATE` and `EPHEMERAL` volumes, defaults to `partition`.\nWith `tmpfs`, the volume is backed by memory and its contents are lost on every reboot:\nthe machine configuration has to be supplied on each boot (e.g. via the kernel command line\nor the platform), as it can't be persisted to `STATE`.\nThe `EPHEMERAL` tmpfs size is set with `provisioning.minSize`.\n\nTalos can still be installed to disk (the boot partition and `META` are created on the disk),\nor run purely from memory without an install.\n\nThe volume type can only be chosen when the volume is created: it can't be changed for a volume\nwhich is already in use.",
 				Comments:    [3]string{"" /* encoder.HeadComment */, "Volume type." /* encoder.LineComment */, "" /* encoder.FootComment */},
 				Values: []string{
 					"tmpfs",

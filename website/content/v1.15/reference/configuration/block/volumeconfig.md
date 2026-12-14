@@ -62,7 +62,7 @@ provisioning:
 | Field | Type | Description | Value(s) |
 |-------|------|-------------|----------|
 |`name` |string |Name of the volume.  | |
-|`volumeType` |VolumeType |Volume type.  |`tmpfs`<br />`partition`<br /> |
+|`volumeType` |VolumeType |Volume type.<br><br>Only supported for the `STATE` and `EPHEMERAL` volumes, defaults to `partition`.<br>With `tmpfs`, the volume is backed by memory and its contents are lost on every reboot:<br>the machine configuration has to be supplied on each boot (e.g. via the kernel command line<br>or the platform), as it can't be persisted to `STATE`.<br>The `EPHEMERAL` tmpfs size is set with `provisioning.minSize`.<br><br>Talos can still be installed to disk (the boot partition and `META` are created on the disk),<br>or run purely from memory without an install.<br><br>The volume type can only be chosen when the volume is created: it can't be changed for a volume<br>which is already in use.  |`tmpfs`<br />`partition`<br /> |
 |`provisioning` |<a href="#VolumeConfig.provisioning">ProvisioningSpec</a> |The provisioning describes how the volume is provisioned.  | |
 |`filesystem` |<a href="#VolumeConfig.filesystem">SystemVolumeFilesystemSpec</a> |The filesystem describes how the volume is formatted.<br><br>Note: this only takes effect at the time the volume is formatted.  | |
 |`encryption` |<a href="#VolumeConfig.encryption">EncryptionSpec</a> |The encryption describes how the volume is encrypted.  | |

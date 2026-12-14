@@ -75,6 +75,18 @@ type VolumeConfigV1Alpha1 struct {
 	MetaName string `yaml:"name"`
 	//   description: |
 	//     Volume type.
+	//
+	//     Only supported for the `STATE` and `EPHEMERAL` volumes, defaults to `partition`.
+	//     With `tmpfs`, the volume is backed by memory and its contents are lost on every reboot:
+	//     the machine configuration has to be supplied on each boot (e.g. via the kernel command line
+	//     or the platform), as it can't be persisted to `STATE`.
+	//     The `EPHEMERAL` tmpfs size is set with `provisioning.minSize`.
+	//
+	//     Talos can still be installed to disk (the boot partition and `META` are created on the disk),
+	//     or run purely from memory without an install.
+	//
+	//     The volume type can only be chosen when the volume is created: it can't be changed for a volume
+	//     which is already in use.
 	//   values:
 	//     - tmpfs
 	//     - partition

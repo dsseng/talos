@@ -68,18 +68,25 @@ Semantics and constraints:
 - `STATE: tmpfs` uses a fixed 100 MiB tmpfs; no `provisioning` or `encryption` may be configured.
 - `EPHEMERAL: tmpfs` requires `provisioning.minSize` (minimum 2 GiB, taken straight out of RAM)
   and rejects `diskSelector`, `grow`, `maxSize`, and `encryption`.
+- Talos can still be installed to disk: the boot partition and `META` are created on the disk and
+  the machine boots from it, while `STATE` and `EPHEMERAL` stay in memory. Without an install target
+  (no `UnattendedInstallConfig` document and no `machine.install` disk), the install is skipped and
+  Talos runs purely from memory, booted from the network or the boot media on every boot; in this
+  case there is no `META` partition, so nothing stored in `META` persists either.
 - Machine configuration must be supplied on every boot via kernel cmdline, platform metadata,
-  or the maintenance API — nothing is persisted to disk. `talosctl apply-config --mode=no-reboot`
-  is accepted; `--mode=reboot` and `--mode=staged` succeed but the staged config is lost when
-  the node reboots.
+  or the maintenance API — it is not persisted. `talosctl apply-config` in the `auto`/`no-reboot`
+  modes is accepted, but the applied config is lost when the node reboots (`--mode=staged` is lost
+  as well).
+- The volume type can only be chosen when the volume is created: a configuration which switches an
+  existing `STATE` or `EPHEMERAL` volume between a partition and `tmpfs` is rejected. In particular,
+  a `tmpfs` `STATE` can't be enabled on a node which already has a `STATE` partition on disk: wipe it
+  first (e.g. `talosctl reset --system-labels-to-wipe STATE`).
 - The node joins the cluster with a freshly generated identity each boot; this is intended for
   workers and single-node clusters where ephemerality is the goal. Production multi-node control
   planes should keep `STATE` on disk.
 - Sizing: every byte of `EPHEMERAL` comes out of RAM. Plan for `minSize` + workload RAM +
   ~512 MiB of kernel/system overhead. A 4 GiB node with a 3 GiB ephemeral volume will OOM
   under load; for the integration test suite the QEMU controlplane VM is provisioned with 6 GiB.
-- `META` is **not yet** supported on tmpfs; it stays on disk. A fully diskless node is not yet
-  supported in this release.
 - The `talosctl dashboard` Talos info pane now reports the ephemeral mode of each node.
 """
 
