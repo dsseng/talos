@@ -57,6 +57,7 @@ var (
 	rotateCA            bool
 	skipEphemeralPolicy bool
 	ephemeralNode       bool
+	ephemeralNoInstall  bool
 	ephemeralWorkers    bool
 
 	dedicatedSystemVolumes bool
@@ -174,6 +175,7 @@ func TestIntegration(t *testing.T) {
 				SkipEphemeralPolicy:     skipEphemeralPolicy,
 				DedicatedSystemVolumes:  dedicatedSystemVolumes,
 				EphemeralNode:           ephemeralNode,
+				EphemeralNoInstall:      ephemeralNoInstall,
 				EphemeralWorkers:        ephemeralWorkers,
 			})
 		}
@@ -259,6 +261,8 @@ func init() {
 		"Skip MountsSuite assertions for EPHEMERAL-backed fixture mounts")
 	flag.BoolVar(&ephemeralNode, "talos.ephemeral-node", false,
 		"All nodes run in fully ephemeral mode: STATE and EPHEMERAL are tmpfs and node state is wiped on every reboot")
+	flag.BoolVar(&ephemeralNoInstall, "talos.ephemeral-no-install", false,
+		"Ephemeral nodes are not installed to disk and run purely from memory (by default, ephemeral nodes are installed to disk)")
 	flag.BoolVar(&ephemeralWorkers, "talos.ephemeral-workers", false,
 		"Worker nodes run in fully ephemeral mode: STATE and EPHEMERAL are tmpfs on workers and wiped on every reboot")
 	flag.BoolVar(&dedicatedSystemVolumes, "talos.dedicated-system-volumes", false,

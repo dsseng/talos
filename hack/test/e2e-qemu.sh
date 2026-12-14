@@ -378,6 +378,20 @@ case "${WITH_EPHEMERAL_NODE:-false}" in
     QEMU_WORKERS=0
     QEMU_MEMORY_CONTROLPLANES="${QEMU_MEMORY_CONTROLPLANES:-6144}"
     EXTRA_TEST_ARGS="${EXTRA_TEST_ARGS:-} -talos.ephemeral-node"
+
+    case "${WITH_EPHEMERAL_NODE}" in
+      memory-only)
+        # Nothing is installed to disk: the node boots from the kernel passed by QEMU on every boot.
+        QEMU_FLAGS+=("--skip-unattended-install-config")
+        EXTRA_TEST_ARGS="${EXTRA_TEST_ARGS} -talos.ephemeral-no-install"
+        ;;
+      *)
+        # Talos is installed to disk (boot partition and META) and boots from it, but stays stateless.
+        # The bootloader is forced on, so that the node boots from the installed disk even outside CI.
+        QEMU_FLAGS+=("--with-bootloader=true")
+        ;;
+    esac
+
     export EXTRA_TEST_ARGS
     ;;
 esac

@@ -24,8 +24,8 @@ import (
 // EphemeralSuite validates fully ephemeral single-node clusters: STATE and
 // EPHEMERAL are tmpfs volumes, and node state is wiped on reboot.
 //
-// Run with a cluster created via `WITH_EPHEMERAL_NODE=true` and
-// `INTEGRATION_TEST_RUN=misc.EphemeralSuite`.
+// Run with a cluster created via `WITH_EPHEMERAL_NODE=true` (nodes installed to disk, but stateless) or
+// `WITH_EPHEMERAL_NODE=memory-only` (nothing installed to disk), and `INTEGRATION_TEST_RUN=misc.EphemeralSuite`.
 type EphemeralSuite struct {
 	base.K8sSuite
 
@@ -77,6 +77,19 @@ func (suite *EphemeralSuite) TestVolumesAreTmpfs() {
 				"node %s volume %s should be Ready", node, id,
 			)
 		}
+	}
+}
+
+// TestInstallation asserts that the nodes are installed to disk and booted from it, while being stateless,
+// or that nothing is installed to disk if the nodes run purely from memory (-talos.ephemeral-no-install).
+func (suite *EphemeralSuite) TestInstallation() {
+	nodes := suite.DiscoverNodeInternalIPs(suite.ctx)
+	suite.Require().NotEmpty(nodes)
+
+	if suite.EphemeralNoInstall {
+		VerifyNotInstalled(suite.ctx, nodes, &suite.K8sSuite)
+	} else {
+		VerifyInstalledToDisk(suite.ctx, nodes, &suite.K8sSuite)
 	}
 }
 
@@ -139,9 +152,10 @@ func (suite *EphemeralSuite) TestRebootWipesState() {
 	}
 
 	// Re-verify mounts after reboot; the cluster must re-acquire config and
-	// bring up tmpfs volumes again.
+	// bring up tmpfs volumes again. An installed node must boot from the disk again.
 	suite.TestMountsAreTmpfs()
 	suite.TestVolumesAreTmpfs()
+	suite.TestInstallation()
 }
 
 // mountInfoLine represents a single line from /proc/self/mountinfo.
