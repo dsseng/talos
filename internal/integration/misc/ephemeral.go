@@ -59,11 +59,15 @@ func (suite *EphemeralSuite) TestVolumesAreTmpfs() {
 	nodes := suite.DiscoverNodeInternalIPs(suite.ctx)
 	suite.Require().NotEmpty(nodes)
 
+	VerifyNodeVolumesAreTmpfs(suite.ctx, nodes, &suite.K8sSuite)
+}
+
+func VerifyNodeVolumesAreTmpfs(ctx context.Context, nodes []string, suite *base.K8sSuite) {
 	for _, node := range nodes {
-		nodeCtx := client.WithNode(suite.ctx, node)
+		nodeCtx := client.WithNode(ctx, node)
 
 		for _, id := range []string{constants.StatePartitionLabel, constants.EphemeralPartitionLabel} {
-			vs, err := safe.StateGetByID[*block.VolumeStatus](nodeCtx, suite.Client.COSI, id)
+			vs, err := safe.StateGetByID[*block.VolumeStatus](nodeCtx, suite.Client.State(), id)
 			suite.Require().NoError(err, "node %s volume %s", node, id)
 
 			suite.Assert().Equal(
@@ -155,7 +159,7 @@ func parseMountInfo(r io.Reader) ([]mountInfoLine, error) {
 
 	var result []mountInfoLine
 
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

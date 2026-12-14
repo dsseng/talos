@@ -63,23 +63,14 @@ func (suite *EphemeralWorkersSuite) TearDownTest() {
 // TestWorkerVolumesAreMemory asserts that worker volumes are memory-backed while
 // control plane volumes are disk-backed.
 func (suite *EphemeralWorkersSuite) TestWorkerVolumesAreMemory() {
-	for _, node := range suite.DiscoverNodeInternalIPsByType(suite.ctx, machine.TypeWorker) {
-		nodeCtx := client.WithNode(suite.ctx, node)
+	nodes := suite.DiscoverNodeInternalIPsByType(suite.ctx, machine.TypeWorker)
+	suite.Require().NotEmpty(nodes)
 
-		for _, id := range []string{constants.StatePartitionLabel, constants.EphemeralPartitionLabel} {
-			vs, err := safe.StateGetByID[*block.VolumeStatus](nodeCtx, suite.Client.COSI, id)
-			suite.Require().NoError(err, "worker %s volume %s", node, id)
-
-			suite.Assert().Equal(block.VolumeTypeTmpfs.String(), vs.TypedSpec().Type.String(),
-				"worker %s volume %s should be memory-backed", node, id)
-			suite.Assert().Equal(block.VolumePhaseReady, vs.TypedSpec().Phase,
-				"worker %s volume %s should be Ready", node, id)
-		}
-	}
+	VerifyNodeVolumesAreTmpfs(suite.ctx, nodes, &suite.K8sSuite)
 
 	for _, node := range suite.DiscoverNodeInternalIPsByType(suite.ctx, machine.TypeControlPlane) {
 		vs, err := safe.StateGetByID[*block.VolumeStatus](
-			client.WithNode(suite.ctx, node), suite.Client.COSI, constants.EphemeralPartitionLabel)
+			client.WithNode(suite.ctx, node), suite.Client.State(), constants.EphemeralPartitionLabel)
 		suite.Require().NoError(err, "controlplane %s volume %s", node, constants.EphemeralPartitionLabel)
 
 		suite.Assert().NotEqual(block.VolumeTypeTmpfs.String(), vs.TypedSpec().Type.String(),
@@ -121,7 +112,7 @@ func (suite *EphemeralWorkersSuite) TestWorkerDataWipedOnReboot() {
 	// tmpfs volumes must be back in Ready phase after re-acquiring config
 	for _, id := range []string{constants.StatePartitionLabel, constants.EphemeralPartitionLabel} {
 		vs, err := safe.StateGetByID[*block.VolumeStatus](
-			client.WithNode(suite.ctx, workerIP), suite.Client.COSI, id)
+			client.WithNode(suite.ctx, workerIP), suite.Client.State(), id)
 		suite.Require().NoError(err, "worker %s volume %s", workerIP, id)
 
 		suite.Assert().Equal(block.VolumePhaseReady, vs.TypedSpec().Phase,
