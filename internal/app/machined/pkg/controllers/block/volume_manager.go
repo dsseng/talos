@@ -335,14 +335,28 @@ func (ctrl *VolumeManagerController) Run(ctx context.Context, r controller.Runti
 				volumeStatus.TypedSpec().ParentID = vc.TypedSpec().ParentID
 
 				volumeStatuses[vc.Metadata().ID()] = volumeStatus
-			} else if volumeStatus.TypedSpec().Type != vc.TypedSpec().Type {
-				// volume type changed at runtime (e.g. switching to a memory-backed STATE
-				// after the machine config is acquired); reset the locate state so the
-				// new type is fully reconciled.
-				*volumeStatus.TypedSpec() = block.VolumeStatusSpec{
-					Phase:    block.VolumePhaseWaiting,
-					Type:     vc.TypedSpec().Type,
-					ParentID: vc.TypedSpec().ParentID,
+			}
+
+			// typeLocked is set if the volume type was changed after the volume was established.
+			var typeLocked bool
+
+			if volumeStatus.TypedSpec().Type != vc.TypedSpec().Type {
+				if !volumeStatus.TypedSpec().IsEstablished() {
+					// the volume type changed before the volume was located (e.g. STATE switching to tmpfs
+					// once the machine config is acquired, while the disk STATE partition is missing):
+					// reset the locate state so the new type is fully reconciled.
+					*volumeStatus.TypedSpec() = block.VolumeStatusSpec{
+						Phase:    block.VolumePhaseWaiting,
+						Type:     vc.TypedSpec().Type,
+						ParentID: vc.TypedSpec().ParentID,
+					}
+				} else {
+					// the volume is already located or in use: changing the type would leave the existing
+					// volume mounted while a new one is set up in its place, so keep the existing volume
+					// until it is closed (on reboot or reset).
+					//
+					// the config validation rejects such changes, so this is a safety net.
+					typeLocked = true
 				}
 			}
 
@@ -350,7 +364,7 @@ func (ctrl *VolumeManagerController) Run(ctx context.Context, r controller.Runti
 			// against the latest desired state even when the volume is already ready.
 			if vc.TypedSpec().Type == block.VolumeTypeExternal {
 				volumeStatus.TypedSpec().MountSpec = vc.TypedSpec().Mount
-			} else if volumeStatus.TypedSpec().Phase == block.VolumePhaseReady && ownershipAppliedInPlace(vc.TypedSpec().Type) {
+			} else if !typeLocked && volumeStatus.TypedSpec().Phase == block.VolumePhaseReady && ownershipAppliedInPlace(vc.TypedSpec().Type) {
 				// Only the mode and owner may change on a ready volume. This is the desired value: the mount
 				// controller applies it only while the mount is writable and attached.
 				volumeStatus.TypedSpec().MountSpec.FileMode = vc.TypedSpec().Mount.FileMode
@@ -380,7 +394,18 @@ func (ctrl *VolumeManagerController) Run(ctx context.Context, r controller.Runti
 
 			prevPhase := volumeStatus.TypedSpec().Phase
 
-			if err = ctrl.progressVolumeConfig(
+			if typeLocked && !tearingDown {
+				errorMessage := fmt.Sprintf(
+					"volume type change from %s to %s is not supported at runtime, keeping the existing volume",
+					volumeStatus.TypedSpec().Type, vc.TypedSpec().Type,
+				)
+
+				if volumeStatus.TypedSpec().ErrorMessage != errorMessage {
+					volumeLogger.Warn("ignoring volume type change", zap.String("error", errorMessage))
+				}
+
+				volumeStatus.TypedSpec().ErrorMessage = errorMessage
+			} else if err = ctrl.progressVolumeConfig(
 				ctx,
 				volumeLogger,
 				r,

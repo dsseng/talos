@@ -761,6 +761,131 @@ func TestVolumeConfigRuntimeValidate(t *testing.T) {
 	}
 }
 
+func TestVolumeConfigRuntimeValidateTypeChange(t *testing.T) {
+	t.Parallel()
+
+	for _, test := range []struct {
+		name string
+
+		volumeID      string
+		requestTmpfs  bool
+		seedStatus    bool
+		currentType   blockres.VolumeType
+		currentPhase  blockres.VolumePhase
+		preFailPhase  blockres.VolumePhase
+		expectedError string
+	}{
+		{
+			name:         "disk to tmpfs STATE is rejected",
+			volumeID:     constants.StatePartitionLabel,
+			requestTmpfs: true,
+			seedStatus:   true,
+			currentType:  blockres.VolumeTypePartition,
+			currentPhase: blockres.VolumePhaseReady,
+
+			expectedError: `the type of the "STATE" system volume cannot be changed at runtime (current: partition, requested: tmpfs)`,
+		},
+		{
+			name:         "tmpfs to disk EPHEMERAL is rejected",
+			volumeID:     constants.EphemeralPartitionLabel,
+			requestTmpfs: false,
+			seedStatus:   true,
+			currentType:  blockres.VolumeTypeTmpfs,
+			currentPhase: blockres.VolumePhaseReady,
+
+			expectedError: `the type of the "EPHEMERAL" system volume cannot be changed at runtime (current: tmpfs, requested: partition)`,
+		},
+		{
+			name:         "located but not ready volume is rejected",
+			volumeID:     constants.EphemeralPartitionLabel,
+			requestTmpfs: true,
+			seedStatus:   true,
+			currentType:  blockres.VolumeTypePartition,
+			currentPhase: blockres.VolumePhaseProvisioned,
+
+			expectedError: `the type of the "EPHEMERAL" system volume cannot be changed at runtime (current: partition, requested: tmpfs)`,
+		},
+		{
+			name:         "volume failed after being located is rejected",
+			volumeID:     constants.StatePartitionLabel,
+			requestTmpfs: true,
+			seedStatus:   true,
+			currentType:  blockres.VolumeTypePartition,
+			currentPhase: blockres.VolumePhaseFailed,
+			preFailPhase: blockres.VolumePhasePrepared,
+
+			expectedError: `the type of the "STATE" system volume cannot be changed at runtime (current: partition, requested: tmpfs)`,
+		},
+		{
+			name:         "missing STATE before the config is acquired is allowed",
+			volumeID:     constants.StatePartitionLabel,
+			requestTmpfs: true,
+			seedStatus:   true,
+			currentType:  blockres.VolumeTypePartition,
+			currentPhase: blockres.VolumePhaseMissing,
+		},
+		{
+			name:         "waiting volume is allowed",
+			volumeID:     constants.StatePartitionLabel,
+			requestTmpfs: true,
+			seedStatus:   true,
+			currentType:  blockres.VolumeTypePartition,
+			currentPhase: blockres.VolumePhaseWaiting,
+		},
+		{
+			name:         "no established volume is allowed",
+			volumeID:     constants.EphemeralPartitionLabel,
+			requestTmpfs: true,
+		},
+		{
+			name:         "matching tmpfs is allowed",
+			volumeID:     constants.StatePartitionLabel,
+			requestTmpfs: true,
+			seedStatus:   true,
+			currentType:  blockres.VolumeTypeTmpfs,
+			currentPhase: blockres.VolumePhaseReady,
+		},
+		{
+			name:         "matching partition is allowed",
+			volumeID:     constants.EphemeralPartitionLabel,
+			requestTmpfs: false,
+			seedStatus:   true,
+			currentType:  blockres.VolumeTypePartition,
+			currentPhase: blockres.VolumePhaseReady,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := context.Background()
+			st := state.WrapCore(inmem.NewState())
+
+			if test.seedStatus {
+				vs := blockres.NewVolumeStatus(blockres.NamespaceName, test.volumeID)
+				vs.TypedSpec().Type = test.currentType
+				vs.TypedSpec().Phase = test.currentPhase
+				vs.TypedSpec().PreFailPhase = test.preFailPhase
+				require.NoError(t, st.Create(ctx, vs))
+			}
+
+			c := block.NewVolumeConfigV1Alpha1()
+			c.MetaName = test.volumeID
+
+			if test.requestTmpfs {
+				c.VolumeType = new(blockres.VolumeTypeTmpfs)
+			}
+
+			_, err := c.RuntimeValidate(ctx, st, validationMode{})
+
+			if test.expectedError == "" {
+				require.NoError(t, err)
+			} else {
+				require.EqualError(t, err, test.expectedError)
+			}
+		})
+	}
+}
+
 func TestVolumeConfigTPMPCRsDefaults(t *testing.T) {
 	t.Parallel()
 

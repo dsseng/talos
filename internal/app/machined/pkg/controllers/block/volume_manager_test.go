@@ -545,3 +545,101 @@ func (suite *VolumeManagerSuite) TestStateOnAnotherDiskBootDiskUnknown() {
 		asrt.Equal("/dev/sdb", vs.TypedSpec().ParentLocation)
 	})
 }
+
+// TestTypeChangeBeforeLocatedIsApplied covers the STATE volume flow on a node without a disk STATE: before the machine
+// config is acquired, STATE is a partition which is not found, and once the config is acquired, it switches to tmpfs.
+func (suite *VolumeManagerSuite) TestTypeChangeBeforeLocatedIsApplied() {
+	ctx := suite.Ctx()
+
+	markDevicesReady(&suite.DefaultSuite)
+
+	lifecycle := block.NewVolumeLifecycle(block.NamespaceName, block.VolumeLifecycleID)
+	suite.Require().NoError(suite.State().Create(ctx, lifecycle))
+
+	volumeConfig := block.NewVolumeConfig(block.NamespaceName, "state")
+	volumeConfig.TypedSpec().Type = block.VolumeTypePartition
+	volumeConfig.TypedSpec().Mount.TargetPath = "/system/state"
+	volumeConfig.TypedSpec().Locator = block.LocatorSpec{
+		Match: cel.MustExpression(cel.ParseBooleanExpression(`volume.partition_label == "STATE"`, celenv.VolumeLocator())),
+	}
+	suite.Require().NoError(suite.State().Create(ctx, volumeConfig))
+
+	ctest.AssertResource(suite, "state", func(status *block.VolumeStatus, asrt *assert.Assertions) {
+		asrt.Equal(block.VolumePhaseMissing, status.TypedSpec().Phase)
+		asrt.Equal(block.VolumeTypePartition, status.TypedSpec().Type)
+	})
+
+	volumeConfig, err := safe.StateGetByID[*block.VolumeConfig](ctx, suite.State(), "state")
+	suite.Require().NoError(err)
+
+	volumeConfig.TypedSpec().Type = block.VolumeTypeTmpfs
+	volumeConfig.TypedSpec().Locator = block.LocatorSpec{}
+	volumeConfig.TypedSpec().Mount.Parameters = []block.ParameterSpec{
+		block.NewStringParameter(block.TmpfsSizeParameter, "1048576"),
+	}
+	suite.Update(volumeConfig)
+
+	ctest.AssertResource(suite, "state", func(status *block.VolumeStatus, asrt *assert.Assertions) {
+		asrt.Equal(block.VolumePhaseReady, status.TypedSpec().Phase)
+		asrt.Equal(block.VolumeTypeTmpfs, status.TypedSpec().Type)
+		asrt.EqualValues(1048576, status.TypedSpec().Size)
+		asrt.Empty(status.TypedSpec().ErrorMessage)
+	})
+}
+
+// TestTypeChangeOfEstablishedVolumeIsIgnored ensures that the type of a volume which is already in use is not changed
+// at runtime: the existing volume is kept, and the error is reported in the status until the change is reverted.
+func (suite *VolumeManagerSuite) TestTypeChangeOfEstablishedVolumeIsIgnored() {
+	ctx := suite.Ctx()
+
+	markDevicesReady(&suite.DefaultSuite)
+
+	lifecycle := block.NewVolumeLifecycle(block.NamespaceName, block.VolumeLifecycleID)
+	suite.Require().NoError(suite.State().Create(ctx, lifecycle))
+
+	volumeConfig := block.NewVolumeConfig(block.NamespaceName, "ephemeral")
+	volumeConfig.TypedSpec().Type = block.VolumeTypeTmpfs
+	volumeConfig.TypedSpec().Mount.TargetPath = "/var"
+	volumeConfig.TypedSpec().Mount.Parameters = []block.ParameterSpec{
+		block.NewStringParameter(block.TmpfsSizeParameter, "1048576"),
+	}
+	suite.Require().NoError(suite.State().Create(ctx, volumeConfig))
+
+	tmpfsSpec := *volumeConfig.TypedSpec()
+
+	ctest.AssertResource(suite, "ephemeral", func(status *block.VolumeStatus, asrt *assert.Assertions) {
+		asrt.Equal(block.VolumePhaseReady, status.TypedSpec().Phase)
+		asrt.Equal(block.VolumeTypeTmpfs, status.TypedSpec().Type)
+	})
+
+	// switch the ready tmpfs volume to a partition
+	volumeConfig, err := safe.StateGetByID[*block.VolumeConfig](ctx, suite.State(), "ephemeral")
+	suite.Require().NoError(err)
+
+	volumeConfig.TypedSpec().Type = block.VolumeTypePartition
+	volumeConfig.TypedSpec().Mount.Parameters = nil
+	volumeConfig.TypedSpec().Locator = block.LocatorSpec{
+		Match: cel.MustExpression(cel.ParseBooleanExpression(`volume.partition_label == "EPHEMERAL"`, celenv.VolumeLocator())),
+	}
+	suite.Update(volumeConfig)
+
+	ctest.AssertResource(suite, "ephemeral", func(status *block.VolumeStatus, asrt *assert.Assertions) {
+		asrt.Equal(block.VolumePhaseReady, status.TypedSpec().Phase)
+		asrt.Equal(block.VolumeTypeTmpfs, status.TypedSpec().Type)
+		asrt.EqualValues(1048576, status.TypedSpec().Size)
+		asrt.Equal("volume type change from tmpfs to partition is not supported at runtime, keeping the existing volume", status.TypedSpec().ErrorMessage)
+	})
+
+	// revert the change: the error is cleared
+	volumeConfig, err = safe.StateGetByID[*block.VolumeConfig](ctx, suite.State(), "ephemeral")
+	suite.Require().NoError(err)
+
+	*volumeConfig.TypedSpec() = tmpfsSpec
+	suite.Update(volumeConfig)
+
+	ctest.AssertResource(suite, "ephemeral", func(status *block.VolumeStatus, asrt *assert.Assertions) {
+		asrt.Equal(block.VolumePhaseReady, status.TypedSpec().Phase)
+		asrt.Equal(block.VolumeTypeTmpfs, status.TypedSpec().Type)
+		asrt.Empty(status.TypedSpec().ErrorMessage)
+	})
+}
