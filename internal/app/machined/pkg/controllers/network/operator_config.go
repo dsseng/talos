@@ -337,6 +337,7 @@ func (ctrl *OperatorConfigController) Run(ctx context.Context, r controller.Runt
 							specs = append(specs, network.OperatorSpecSpec{
 								Operator:    network.OperatorNDP,
 								LinkName:    linkStatus.Metadata().ID(),
+								RequireUp:   true,
 								ConfigLayer: network.ConfigDefault,
 							})
 						}

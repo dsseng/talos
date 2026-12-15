@@ -81,10 +81,24 @@ func (suite *OperatorConfigSuite) TestDefaultDHCP() {
 		},
 	)
 
+	suite.assertOperators(
+		[]string{
+			"default/ndp/eth0",
+			"default/ndp/eth1",
+		}, func(r *network.OperatorSpec, asrt *assert.Assertions) {
+			asrt.Equal(network.OperatorNDP, r.TypedSpec().Operator)
+			asrt.True(r.TypedSpec().RequireUp)
+			asrt.Equal(network.ConfigDefault, r.TypedSpec().ConfigLayer)
+			asrt.Equal(r.Metadata().ID(), "default/ndp/"+r.TypedSpec().LinkName)
+		},
+	)
+
 	suite.assertNoOperators(
 		[]string{
 			"default/dhcp4/eth2",
 			"default/dhcp4/eth3",
+			"default/ndp/eth2",
+			"default/ndp/eth3",
 		},
 	)
 }
