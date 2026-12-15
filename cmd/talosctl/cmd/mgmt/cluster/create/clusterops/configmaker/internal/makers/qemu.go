@@ -333,6 +333,7 @@ func (m *Qemu) ModifyClusterRequest() error {
 	}
 	m.ClusterRequest.Network.Nameservers = nameserverIPs
 	m.ClusterRequest.Network.NoMasqueradeCIDRs = noMasqueradeCIDRs
+	m.ClusterRequest.Network.NoMasqueradeAllowIngress = m.EOps.NetworkNoMasqAllowIngress
 	m.ClusterRequest.Network.DHCPSkipHostname = m.EOps.DHCPSkipHostname
 	m.ClusterRequest.Network.NetworkChaos = m.EOps.NetworkChaos
 	m.ClusterRequest.Network.Jitter = m.EOps.Jitter

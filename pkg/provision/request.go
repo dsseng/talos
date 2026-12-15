@@ -64,9 +64,12 @@ type NetworkRequest struct {
 	Name              string
 	CIDRs             []netip.Prefix
 	NoMasqueradeCIDRs []netip.Prefix
-	GatewayAddrs      []netip.Addr
-	MTU               int
-	Nameservers       []netip.Addr
+	// NoMasqueradeAllowIngress allows connections from outside to the no-masquerade CIDRs,
+	// not only replies to connections initiated by the VMs.
+	NoMasqueradeAllowIngress bool
+	GatewayAddrs             []netip.Addr
+	MTU                      int
+	Nameservers              []netip.Addr
 
 	// FabricUplinks adds N dedicated point-to-point uplinks per node to the host BGP fabric peer, each
 	// on its own CNI bridge (point-to-point: only that node + the host), used by the full-CLOS BGP test

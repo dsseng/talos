@@ -86,7 +86,7 @@ type Common struct {
 	WireguardCIDR               string
 	WithUUIDHostnames           bool
 	NetworkIPv6                 bool
-	NetworkCIDRv6             string
+	NetworkCIDRv6               string
 	OmniAPIEndpoint             string
 }
 
@@ -118,6 +118,7 @@ type Qemu struct {
 	NUMANodes                 int
 	ExtraUEFISearchPaths      []string
 	NetworkNoMasqueradeCIDRs  []string
+	NetworkNoMasqAllowIngress bool
 	Nameservers               []string
 	Disks                     flags.Disks
 	PrimaryDisks              int
