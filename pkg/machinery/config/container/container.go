@@ -731,6 +731,11 @@ func (container *Container) NetworkDHCPv6Configs() []config.NetworkDHCPv6Config 
 	return findMatchingDocs[config.NetworkDHCPv6Config](container.documents)
 }
 
+// NetworkNDPConfigs implements config.Config interface.
+func (container *Container) NetworkNDPConfigs() []config.NetworkNDPConfig {
+	return findMatchingDocs[config.NetworkNDPConfig](container.documents)
+}
+
 // NetworkVirtualIPConfigs implements config.Config interface.
 func (container *Container) NetworkVirtualIPConfigs() []config.NetworkVirtualIPConfig {
 	return findMatchingDocs[config.NetworkVirtualIPConfig](container.documents)

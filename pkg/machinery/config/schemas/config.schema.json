@@ -7643,6 +7643,30 @@
       ],
       "description": "MacVLANConfig is a config document to create a MACVLAN link over a parent link."
     },
+    "network.NDPConfigV1Alpha1": {
+      "properties": {
+        "name": {
+          "type": "string",
+          "title": "name",
+          "description": "Name of the link (interface).\n",
+          "markdownDescription": "Name of the link (interface).",
+          "x-intellij-html-description": "\u003cp\u003eName of the link (interface).\u003c/p\u003e\n"
+        },
+        "enabled": {
+          "type": "boolean",
+          "title": "enabled",
+          "description": "Enable or disable handling of Router Advertisements on the link.\n\nIf not set, Router Advertisements are handled only if the link is physical and has no explicit IPv6 configuration.\nSetting it to true handles them even on links with explicit IPv6 configuration.\n",
+          "markdownDescription": "Enable or disable handling of Router Advertisements on the link.\n\nIf not set, Router Advertisements are handled only if the link is physical and has no explicit IPv6 configuration.\nSetting it to true handles them even on links with explicit IPv6 configuration.",
+          "x-intellij-html-description": "\u003cp\u003eEnable or disable handling of Router Advertisements on the link.\u003c/p\u003e\n\n\u003cp\u003eIf not set, Router Advertisements are handled only if the link is physical and has no explicit IPv6 configuration.\nSetting it to true handles them even on links with explicit IPv6 configuration.\u003c/p\u003e\n"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "description": "NDPConfigV1Alpha1 is a config document to configure handling of IPv6 Router Advertisements (NDP) on a network link.\\n\\nBy default, Router Advertisements are handled on physical links which have no explicit IPv6 configuration\\n(no DHCPv6 and no static IPv6 addresses): DNS servers advertised via RDNSS are used,\\nand DHCPv6 is started when routers set the Managed flag.\\n\\nexamples:\\n  - value: exampleNDPConfigV1Alpha1()\\nalias: NDPConfig\\nschemaRoot: true\\nschemaMeta: v1alpha1/NDPConfig\\n"
+    },
     "network.NTPConfig": {
       "properties": {
         "servers": {

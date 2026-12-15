@@ -49,6 +49,15 @@ This allows the pods to trust both the old and the new CA while the Kubernetes C
 Containers declared via `ContainerConfig` now get an open file limit (`RLIMIT_NOFILE`) of 1048576 instead of containerd's default of 1024.
 """
 
+    [notes.20_ipv6_router_advertisements]
+        title = "IPv6 Router Advertisements"
+        description = """\
+Talos now handles IPv6 Router Advertisements on physical links without explicit IPv6 configuration (no DHCPv6 and no static IPv6 addresses):
+DNS servers advertised via RDNSS are used, and DHCPv6 is started while a router sets the Managed flag.
+
+The new `NDPConfig` document enables or disables this per link.
+"""
+
 [make_deps]
 
     [make_deps.tools]
