@@ -190,6 +190,7 @@ talosctl cluster create dev [flags]
       --memory-workers string(mb,gb)                  the limit on memory usage for each worker/VM (default 2.0GiB)
       --mtu int                                       MTU of the cluster network (default 1500)
       --nameservers strings                           list of nameservers to use
+      --no-masquerade-allow-ingress[=true|false]      allow connections from outside to the CIDRs excluded from NAT (by default only replies are allowed)
       --no-masquerade-cidrs strings                   list of CIDRs to exclude from NAT
       --numa-nodes int                                number of NUMA nodes per VM (0 preserves the default topology)
       --omni-api-endpoint string                      the Omni API endpoint (must include a scheme, a hostname and a join token, e.g. 'https://siderolink.omni.example?jointoken=foobar')

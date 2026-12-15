@@ -43,6 +43,7 @@ func getCreateCmd(cmdName string, hidden bool) *cobra.Command {
 		networkIPv4Flag                 = "ipv4"
 		networkIPv6Flag                 = "ipv6"
 		networkNoMasqueradeCIDRsFlag    = "no-masquerade-cidrs"
+		networkNoMasqAllowIngressFlag   = "no-masquerade-allow-ingress"
 		nameserversFlag                 = "nameservers"
 		preallocateDisksFlag            = "disk-preallocate"
 		clusterUserVolumesFlag          = "user-volumes"
@@ -146,6 +147,7 @@ func getCreateCmd(cmdName string, hidden bool) *cobra.Command {
 
 	unImplementedFlagsDarwin := []string{
 		networkNoMasqueradeCIDRsFlag,
+		networkNoMasqAllowIngressFlag,
 		cniBinPathFlag,
 		cniConfDirFlag,
 		cniCacheDirFlag,
@@ -246,6 +248,8 @@ func getCreateCmd(cmdName string, hidden bool) *cobra.Command {
 		qemu.BoolVar(&qOps.WithIOMMU, withIOMMUFlag, qOps.WithIOMMU, "enable IOMMU support, this also add a new PCI root port and an interface attached to it")
 		qemu.StringSliceVar(&qOps.ExtraUEFISearchPaths, extraUEFISearchPathsFlag, qOps.ExtraUEFISearchPaths, "additional search paths for UEFI firmware (only applies when UEFI is enabled)")
 		qemu.StringSliceVar(&qOps.NetworkNoMasqueradeCIDRs, networkNoMasqueradeCIDRsFlag, qOps.NetworkNoMasqueradeCIDRs, "list of CIDRs to exclude from NAT")
+		qemu.BoolVar(&qOps.NetworkNoMasqAllowIngress, networkNoMasqAllowIngressFlag, qOps.NetworkNoMasqAllowIngress,
+			"allow connections from outside to the CIDRs excluded from NAT (by default only replies are allowed)")
 		qemu.StringSliceVar(&qOps.Nameservers, nameserversFlag, qOps.Nameservers, "list of nameservers to use")
 		qemu.UintVar(&qOps.DiskBlockSize, diskBlockSizeFlag, qOps.DiskBlockSize, "disk block size")
 		qemu.StringVar(&qOps.TargetArch, targetArchFlag, qOps.TargetArch, "cluster architecture")

@@ -149,7 +149,7 @@ func (p *Provisioner) CreateNetwork(ctx context.Context, state *provision.State,
 		return fmt.Errorf("error configuring DOCKER-USER chain: %w", err)
 	}
 
-	if err = p.allowNoMasqTraffic(state.BridgeName, network.NoMasqueradeCIDRs); err != nil {
+	if err = p.allowNoMasqTraffic(state.BridgeName, network.NoMasqueradeCIDRs, network.NoMasqueradeAllowIngress); err != nil {
 		return fmt.Errorf("error configuring CNI-ADMIN chain: %w", err)
 	}
 
@@ -209,7 +209,7 @@ func (p *Provisioner) dropBridgeTrafficRule(bridgeName string) error {
 	return nil
 }
 
-func (p *Provisioner) allowNoMasqTraffic(bridgeName string, cidrs []netip.Prefix) error {
+func (p *Provisioner) allowNoMasqTraffic(bridgeName string, cidrs []netip.Prefix, allowIngress bool) error {
 	ipt, err := iptables.New()
 	if err != nil {
 		return fmt.Errorf("error initializing iptables: %w", err)
@@ -242,13 +242,24 @@ func (p *Provisioner) allowNoMasqTraffic(bridgeName string, cidrs []netip.Prefix
 		if err := table.InsertUnique("filter", "CNI-ADMIN", 1, "-i", bridgeName, "--source", cidr.String(), "-j", "ACCEPT"); err != nil {
 			return fmt.Errorf("error inserting rule into CNI-ADMIN chain: %w", err)
 		}
-		// TODO: add an option to allow all ingress and not only conntrack
-		if err := table.InsertUnique("filter", "CNI-ADMIN", 1, "-o", bridgeName, "--destination", cidr.String(), "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"); err != nil {
+		if err := table.InsertUnique("filter", "CNI-ADMIN", 1, noMasqIngressRule(bridgeName, cidr, allowIngress)...); err != nil {
 			return fmt.Errorf("error inserting rule into CNI-ADMIN chain: %w", err)
 		}
 	}
 
 	return nil
+}
+
+// noMasqIngressRule is the rule accepting traffic to a no-masquerade CIDR: all of it if allowIngress is set,
+// otherwise only replies to connections initiated from the CIDR.
+func noMasqIngressRule(bridgeName string, cidr netip.Prefix, allowIngress bool) []string {
+	rule := []string{"-o", bridgeName, "--destination", cidr.String()}
+
+	if !allowIngress {
+		rule = append(rule, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED")
+	}
+
+	return append(rule, "-j", "ACCEPT")
 }
 
 func (p *Provisioner) dropNoMasqTrafficRule(bridgeName string, cidrs []netip.Prefix) error {
@@ -278,10 +289,13 @@ func (p *Provisioner) dropNoMasqTrafficRule(bridgeName string, cidrs []netip.Pre
 		}
 
 		if err := table.DeleteIfExists("filter", "CNI-ADMIN", "-i", bridgeName, "--source", cidr.String(), "-j", "ACCEPT"); err != nil {
-			return fmt.Errorf("error inserting rule into CNI-ADMIN chain: %w", err)
+			return fmt.Errorf("error deleting rule from CNI-ADMIN chain: %w", err)
 		}
-		if err := table.DeleteIfExists("filter", "CNI-ADMIN", "-o", bridgeName, "--destination", cidr.String(), "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"); err != nil {
-			return fmt.Errorf("error inserting rule into CNI-ADMIN chain: %w", err)
+		// the cluster state doesn't record whether ingress was allowed, so remove both variants
+		for _, allowIngress := range []bool{false, true} {
+			if err := table.DeleteIfExists("filter", "CNI-ADMIN", noMasqIngressRule(bridgeName, cidr, allowIngress)...); err != nil {
+				return fmt.Errorf("error deleting rule from CNI-ADMIN chain: %w", err)
+			}
 		}
 	}
 
