@@ -357,6 +357,12 @@ func (contract *VersionContract) WorkloadResourceConfigEnabledByDefault() bool {
 	return contract.Greater(TalosVersion1_14)
 }
 
+// RouterAdvertisementsSupported returns true if version of Talos handles IPv6 Router Advertisements (NDP operator),
+// including starting DHCPv6 when routers set the Managed flag.
+func (contract *VersionContract) RouterAdvertisementsSupported() bool {
+	return contract.Greater(TalosVersion1_15)
+}
+
 // MultidocSysctlConfigSupported returns true if version of Talos should use multi-doc Sysctl config.
 func (contract *VersionContract) MultidocSysctlConfigSupported() bool {
 	return contract.Greater(TalosVersion1_13)

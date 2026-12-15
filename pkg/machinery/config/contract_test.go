@@ -111,6 +111,7 @@ func TestContractCurrent(t *testing.T) {
 	assert.True(t, contract.UnattendedInstallConfig())
 	assert.Equal(t, elliptic.P384(), contract.ECDSACurve())
 	assert.True(t, contract.ECDSATalosCA())
+	assert.True(t, contract.RouterAdvertisementsSupported())
 }
 
 func TestContract1_15(t *testing.T) {
@@ -154,6 +155,7 @@ func TestContract1_15(t *testing.T) {
 	assert.True(t, contract.PQCSupported())
 	assert.Equal(t, elliptic.P384(), contract.ECDSACurve())
 	assert.True(t, contract.ECDSATalosCA())
+	assert.False(t, contract.RouterAdvertisementsSupported())
 }
 
 func TestContract1_14(t *testing.T) {
@@ -197,6 +199,7 @@ func TestContract1_14(t *testing.T) {
 	assert.False(t, contract.PQCSupported())
 	assert.Equal(t, elliptic.P256(), contract.ECDSACurve())
 	assert.False(t, contract.ECDSATalosCA())
+	assert.False(t, contract.RouterAdvertisementsSupported())
 }
 
 func TestContract1_13(t *testing.T) {
