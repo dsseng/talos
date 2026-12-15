@@ -45,3 +45,6 @@ func BuildFabricUplinksForTest(networkName, managementBridge string, nodeIdx, co
 func ProbeHTTPForTest(ctx context.Context, request provision.HTTPProbeRequest) (provision.HTTPProbeResponse, error) {
 	return probeHTTP(ctx, request)
 }
+
+// Net0DHCPDocumentsForTest exposes net0DHCPDocuments for tests.
+var Net0DHCPDocumentsForTest = net0DHCPDocuments

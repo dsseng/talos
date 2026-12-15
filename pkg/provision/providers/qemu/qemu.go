@@ -6,6 +6,8 @@ package qemu
 
 import (
 	"context"
+	"net/netip"
+	"slices"
 
 	"github.com/siderolabs/talos/pkg/machinery/cel"
 	"github.com/siderolabs/talos/pkg/machinery/cel/celenv"
@@ -42,6 +44,32 @@ func (p *provisioner) Close() error {
 	return nil
 }
 
+// net0DHCPDocuments returns the DHCP configuration documents for net0.
+//
+// DHCPv6 is configured explicitly only if Router Advertisements are not sent, or Talos doesn't handle them:
+// otherwise the RAs configure IPv6 (DHCPv6 is started via the Managed flag, addresses via SLAAC).
+func net0DHCPDocuments(networkReq provision.NetworkRequest, contract *config.VersionContract) []configconfig.Document {
+	// NoDHCP leaves net0 IPv6-link-local only (BGP-reachability test: identity is on a loopback).
+	if networkReq.NoDHCP {
+		return nil
+	}
+
+	var documents []configconfig.Document
+
+	if slices.ContainsFunc(networkReq.CIDRs, func(cidr netip.Prefix) bool { return cidr.Addr().Is4() }) {
+		documents = append(documents, networkcfg.NewDHCPv4ConfigV1Alpha1("net0"))
+	}
+
+	hasIPv6 := slices.ContainsFunc(networkReq.CIDRs, func(cidr netip.Prefix) bool { return cidr.Addr().Is6() })
+	raConfiguresIPv6 := networkReq.RouterAdvertisement.Enabled && contract.RouterAdvertisementsSupported()
+
+	if hasIPv6 && !raConfiguresIPv6 {
+		documents = append(documents, networkcfg.NewDHCPv6ConfigV1Alpha1("net0"))
+	}
+
+	return documents
+}
+
 // GenOptions provides a list of additional config generate options.
 //
 //nolint:gocyclo
@@ -74,20 +102,7 @@ func (p *provisioner) GenOptions(clusterReq provision.ClusterRequest, contract *
 			Match: cel.MustExpression(cel.ParseBooleanExpression(`link.driver == "virtio_net"`, celenv.LinkLocator())),
 		}
 
-		documents := []configconfig.Document{aliasConfig}
-
-		// NoDHCP leaves net0 IPv6-link-local only (BGP-reachability test: identity is on a loopback).
-		if !networkReq.NoDHCP {
-			if hasIPv4 {
-				dhcp4Config := networkcfg.NewDHCPv4ConfigV1Alpha1("net0")
-				documents = append(documents, dhcp4Config)
-			}
-
-			// if hasIPv6 {
-			// 	dhcp6Config := networkcfg.NewDHCPv6ConfigV1Alpha1("net0")
-			// 	documents = append(documents, dhcp6Config)
-			// }
-		}
+		documents := append([]configconfig.Document{aliasConfig}, net0DHCPDocuments(networkReq, contract)...)
 
 		ctr, err := container.New(documents...)
 		if err != nil {
