@@ -66,6 +66,10 @@ type TalosSuite struct {
 	LLDPEnabled bool
 	// IPv6Enabled enables tests that require IPv6 on the cluster.
 	IPv6Enabled bool
+	// IPv6RA lists the Router Advertisement features the cluster was created with
+	// (comma-separated: managed, rdnss, autonomous; "none" for RAs without any of them).
+	// Empty skips Router Advertisement tests.
+	IPv6RA string
 	// BGPEnabled runs tests against a cluster created with an embedded BGP fabric peer (--with-bgp)
 	BGPEnabled bool
 	// BGPCLOSEnabled runs the full-CLOS BGP test against a cluster created with --with-bgp-clos (each

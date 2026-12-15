@@ -43,6 +43,7 @@ var (
 	extensionsNvidia    bool
 	lldpEnabled         bool
 	ipv6Enabled         bool
+	ipv6RA              string
 	bgpEnabled          bool
 	bgpCLOSEnabled      bool
 	ciliumBGPEnabled    bool
@@ -152,6 +153,7 @@ func TestIntegration(t *testing.T) {
 				HypervisorDiskImagePath: hypervisorDiskImagePath,
 				LLDPEnabled:             lldpEnabled,
 				IPv6Enabled:             ipv6Enabled,
+				IPv6RA:                  ipv6RA,
 				BGPEnabled:              bgpEnabled,
 				BGPCLOSEnabled:          bgpCLOSEnabled,
 				CiliumBGPEnabled:        ciliumBGPEnabled,
@@ -215,6 +217,8 @@ func init() {
 	flag.BoolVar(&bgpCLOSEnabled, "talos.bgp.clos", false, "enable the full-CLOS BGP test (requires a cluster created with --with-bgp-clos)")
 	flag.BoolVar(&ciliumBGPEnabled, "talos.bgp.cilium", false, "enable the Cilium BGP-to-fabric test (requires Cilium CNI with BGP Control Plane and --with-bgp-clos)")
 	flag.BoolVar(&ipv6Enabled, "talos.networking.ipv6", true, "enable tests requiring IPv6 on the cluster")
+	flag.StringVar(&ipv6RA, "talos.ipv6-ra", "",
+		"enable IPv6 Router Advertisement tests, listing the features the cluster was created with: managed, rdnss, autonomous (or none)")
 	flag.BoolVar(&race, "talos.race", false, "skip tests that are incompatible with race detector")
 	flag.BoolVar(&rotateCA, "talos.rotate-ca", false, "enable the long Kubernetes and etcd CA rotation tests (they also run in the short mode)")
 	flag.BoolVar(&verifyUKIBooted, "talos.verifyukibooted", true, "enable tests for verifying that Talos was booted using a UKI")

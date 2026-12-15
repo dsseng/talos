@@ -361,6 +361,22 @@ case "${WITH_IP_FAMILY:-none}" in
     ;;
   dualstack)
     QEMU_FLAGS+=("--ipv4=true" "--ipv6=true")
+
+    # IPv6 Router Advertisements sent by the provisioner: comma-separated features (managed, rdnss, autonomous),
+    # "none" for RAs without any of them, or "disabled" to turn RAs off (DHCPv6 is then configured explicitly)
+    IPV6_RA="${IPV6_RA:-managed,rdnss}"
+
+    if [[ "${IPV6_RA}" == "disabled" ]]; then
+      QEMU_FLAGS+=("--ipv6-ra=false")
+    else
+      QEMU_FLAGS+=(
+        "--ipv6-ra=true"
+        "--ipv6-ra-managed=$([[ ",${IPV6_RA}," == *,managed,* ]] && echo true || echo false)"
+        "--ipv6-ra-rdnss=$([[ ",${IPV6_RA}," == *,rdnss,* ]] && echo true || echo false)"
+        "--ipv6-ra-autonomous=$([[ ",${IPV6_RA}," == *,autonomous,* ]] && echo true || echo false)"
+      )
+      EXTRA_TEST_ARGS="${EXTRA_TEST_ARGS:-} -talos.ipv6-ra=${IPV6_RA}"
+    fi
     ;;
 esac
 
