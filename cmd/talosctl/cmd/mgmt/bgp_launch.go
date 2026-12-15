@@ -100,14 +100,8 @@ var bgpLaunchCmd = &cobra.Command{
 					bgpLaunchAfiSafi(gobgpapi.Family_AFI_IP6),
 				},
 				GracefulRestart: bgpLaunchGracefulRestart(),
-				// // TODO: enable BFD so the node's BFD-enabled neighbor brings up a session (BFD needs both ends).
-				// // 300ms tx/rx, multiplier 3 — matches the node-side test config; BFD negotiates the rest.
-				// Bfd: &gobgpapi.BfdPeerConfig{
-				// 	Enabled:                  true,
-				// 	DesiredMinimumTxInterval: 300_000,
-				// 	RequiredMinimumReceive:   300_000,
-				// 	DetectionMultiplier:      3,
-				// },
+				// no BFD: numbered node neighbors don't enable it, and BFD needs both ends
+				// (unnumbered peers enable it below, matching the full-CLOS node config)
 			},
 		}); err != nil {
 			return fmt.Errorf("error adding peer group: %w", err)
