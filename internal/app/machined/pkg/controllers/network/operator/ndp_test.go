@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/mdlayher/ndp"
+	"github.com/siderolabs/gen/xslices"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zaptest"
 	"golang.org/x/net/ipv6"
@@ -182,7 +183,7 @@ func dnsServers(op *operator.NDP) []netip.Addr {
 		return nil
 	}
 
-	return specs[0].DNSServers
+	return xslices.Map(specs[0].NameServers, func(ns network.NameServerSpec) netip.Addr { return ns.Addr })
 }
 
 func TestNDPManaged(t *testing.T) {
@@ -262,13 +263,13 @@ func TestNDPRDNSS(t *testing.T) {
 		fixture.send(router1, ra(false, 30*time.Second, rdnss(60*time.Second, dns1, dns2)))
 		require.Equal(t, []network.ResolverSpecSpec{
 			{
-				DNSServers:  []netip.Addr{dns1, dns2},
+				NameServers: []network.NameServerSpec{{Addr: dns1}, {Addr: dns2}},
 				ConfigLayer: network.ConfigOperator,
 			},
 		}, fixture.op.ResolverSpecs())
 
 		specs := fixture.op.ResolverSpecs()
-		specs[0].DNSServers[0] = dns3
+		specs[0].NameServers[0].Addr = dns3
 		require.Equal(t, []netip.Addr{dns1, dns2}, dnsServers(fixture.op), "results are independently owned")
 
 		// RDNSS lifetime is independent of the router lifetime

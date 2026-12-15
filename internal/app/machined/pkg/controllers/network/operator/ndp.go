@@ -17,6 +17,7 @@ import (
 
 	"github.com/mdlayher/ndp"
 	"github.com/siderolabs/gen/channel"
+	"github.com/siderolabs/gen/xslices"
 	"go.uber.org/zap"
 	"golang.org/x/net/ipv6"
 
@@ -414,9 +415,12 @@ func (d *NDP) ResolverSpecs() []network.ResolverSpecSpec {
 		return nil
 	}
 
+	// link-local servers are published as is, like DHCPv6 does
 	return []network.ResolverSpecSpec{
 		{
-			DNSServers:  s.dnsServers,
+			NameServers: xslices.Map(s.dnsServers, func(addr netip.Addr) network.NameServerSpec {
+				return network.NameServerSpec{Addr: addr}
+			}),
 			ConfigLayer: network.ConfigOperator,
 		},
 	}
