@@ -483,6 +483,72 @@ func (suite *OperatorSpecSuite) TestOperatorOutputs() {
 	)
 }
 
+func (suite *OperatorSpecSuite) TestOperatorOutputsOperatorSpecs() {
+	specNDP := network.NewOperatorSpec(network.NamespaceName, "ndp/eth0")
+	*specNDP.TypedSpec() = network.OperatorSpecSpec{
+		Operator:  network.OperatorNDP,
+		LinkName:  "eth0",
+		RequireUp: true,
+	}
+
+	suite.Create(specNDP)
+
+	linkState := network.NewLinkStatus(network.NamespaceName, "eth0")
+	*linkState.TypedSpec() = network.LinkStatusSpec{
+		OperationalState: nethelpers.OperStateUp,
+	}
+
+	suite.Create(linkState)
+
+	suite.Assert().NoError(
+		retry.Constant(3*time.Second, retry.WithUnits(100*time.Millisecond)).Retry(
+			func() error {
+				return suite.assertRunning([]string{"ndp/eth0"}, func(*mockOperator) error { return nil })
+			},
+		),
+	)
+
+	runningOperatorsMu.Lock()
+
+	ndpMock := runningOperators["ndp/eth0"]
+
+	runningOperatorsMu.Unlock()
+
+	// an operator requests another operator to run (e.g. NDP Managed flag starts DHCPv6)
+	ndpMock.mu.Lock()
+	ndpMock.operators = []network.OperatorSpecSpec{
+		{
+			Operator:    network.OperatorDHCP6,
+			LinkName:    "eth0",
+			RequireUp:   true,
+			ConfigLayer: network.ConfigOperator,
+		},
+	}
+	ndpMock.mu.Unlock()
+
+	ndpMock.notify()
+
+	ctest.AssertResources(
+		suite,
+		[]resource.ID{"ndp/eth0/dhcp6/eth0"},
+		func(r *network.OperatorSpec, asrt *assert.Assertions) {
+			asrt.Equal(network.OperatorDHCP6, r.TypedSpec().Operator)
+			asrt.Equal("eth0", r.TypedSpec().LinkName)
+			asrt.Equal(network.ConfigOperator, r.TypedSpec().ConfigLayer)
+		},
+		rtestutils.WithNamespace(network.ConfigNamespaceName),
+	)
+
+	// the request is withdrawn (e.g. router advertisement expired)
+	ndpMock.mu.Lock()
+	ndpMock.operators = nil
+	ndpMock.mu.Unlock()
+
+	ndpMock.notify()
+
+	ctest.AssertNoResource[*network.OperatorSpec](suite, "ndp/eth0/dhcp6/eth0", rtestutils.WithNamespace(network.ConfigNamespaceName))
+}
+
 // lldpStatusListener is a socket substitute; the registered controller still runs
 // the real LLDP operator and receives its normal output notifications.
 type lldpStatusListener struct {
