@@ -6,6 +6,7 @@
 package network_test
 
 import (
+	"net/netip"
 	"net/url"
 	"testing"
 	"time"
@@ -187,7 +188,92 @@ func (suite *OperatorConfigSuite) TestNoLLDPInContainer() {
 		func(r *network.OperatorSpec, asrt *assert.Assertions) {},
 	)
 
-	suite.assertNoOperators([]string{"default/lldp/eth0"})
+	suite.assertNoOperators([]string{"default/lldp/eth0", "default/ndp/eth0"})
+}
+
+func (suite *OperatorConfigSuite) TestNDP() {
+	suite.Require().NoError(suite.Runtime().RegisterController(&netctrl.OperatorConfigController{}))
+
+	for _, link := range []string{"eth0", "eth1", "eth2", "eth3", "eth4", "eth5", "bond0", "bond1"} {
+		linkStatus := network.NewLinkStatus(network.NamespaceName, link)
+		linkStatus.TypedSpec().Type = nethelpers.LinkEther
+		linkStatus.TypedSpec().LinkState = true
+
+		if link == "bond0" || link == "bond1" {
+			linkStatus.TypedSpec().Kind = "bond"
+		}
+
+		suite.Create(linkStatus)
+	}
+
+	addressSpec := func(link, address string, layer network.ConfigLayer) *network.AddressSpec {
+		spec := network.NewAddressSpec(network.ConfigNamespaceName, link+"/"+address)
+		spec.TypedSpec().LinkName = link
+		spec.TypedSpec().Address = netip.MustParsePrefix(address)
+		spec.TypedSpec().ConfigLayer = layer
+
+		return spec
+	}
+
+	staticIPv6 := addressSpec("eth2", "2001:db8::2/64", network.ConfigMachineConfiguration)
+
+	suite.Create(staticIPv6)
+	suite.Create(addressSpec("eth4", "fe80::4/64", network.ConfigMachineConfiguration))
+	suite.Create(addressSpec("eth5", "192.0.2.5/24", network.ConfigMachineConfiguration))
+	suite.Create(addressSpec("eth0", "2001:db8::10/64", network.ConfigOperator))
+
+	ndpEnabledDHCP6 := networkcfg.NewNDPConfigV1Alpha1("eth1")
+	ndpEnabledDHCP6.ConfigEnabled = new(true)
+
+	ndpDisabled := networkcfg.NewNDPConfigV1Alpha1("eth3")
+	ndpDisabled.ConfigEnabled = new(false)
+
+	ndpEnabledBond := networkcfg.NewNDPConfigV1Alpha1("bond0")
+	ndpEnabledBond.ConfigEnabled = new(true)
+
+	ctr, err := container.New(
+		networkcfg.NewDHCPv4ConfigV1Alpha1("eth0"),
+		networkcfg.NewDHCPv6ConfigV1Alpha1("eth1"),
+		ndpEnabledDHCP6,
+		ndpDisabled,
+		ndpEnabledBond,
+		networkcfg.NewNDPConfigV1Alpha1("eth4"), // no explicit value keeps the default
+	)
+	suite.Require().NoError(err)
+
+	suite.Create(config.NewMachineConfig(ctr))
+
+	suite.assertOperators(
+		[]string{
+			// DHCPv4 only: IPv6 is not configured explicitly
+			"default/ndp/eth0",
+			// link-local and IPv4 addresses are not IPv6 configuration
+			"default/ndp/eth4",
+			"default/ndp/eth5",
+			// enabled explicitly, even with DHCPv6 or on a virtual link
+			"configuration/ndp/eth1",
+			"configuration/ndp/bond0",
+		}, func(r *network.OperatorSpec, asrt *assert.Assertions) {
+			asrt.Equal(network.OperatorNDP, r.TypedSpec().Operator)
+			asrt.True(r.TypedSpec().RequireUp)
+		},
+	)
+
+	suite.assertNoOperators(
+		[]string{
+			"default/ndp/eth1",  // DHCPv6
+			"default/ndp/eth2",  // static IPv6 address
+			"default/ndp/eth3",  // disabled
+			"default/ndp/bond0", // enabled explicitly
+			"default/ndp/bond1", // not physical
+			"configuration/ndp/eth3",
+		},
+	)
+
+	// the static address goes away, so does the explicit IPv6 configuration
+	suite.Destroy(staticIPv6)
+
+	suite.assertOperators([]string{"default/ndp/eth2"}, func(*network.OperatorSpec, *assert.Assertions) {})
 }
 
 func (suite *OperatorConfigSuite) TestNoDefaultDHCP() {

@@ -239,6 +239,13 @@ type NetworkDHCPv4Config interface {
 	DUIDRaw() optional.Optional[nethelpers.HardwareAddr]
 }
 
+// NetworkNDPConfig defines the handling of IPv6 Router Advertisements (NDP) on a network link.
+type NetworkNDPConfig interface {
+	NamedDocument
+	NetworkNDPConfig() // signal method
+	Enabled() optional.Optional[bool]
+}
+
 // NetworkDHCPv6Config defines a DHCPv6 configuration for a network link.
 type NetworkDHCPv6Config interface {
 	NamedDocument

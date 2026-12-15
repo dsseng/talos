@@ -2063,6 +2063,38 @@ func (LinkIngressConfigV1Alpha1) Doc() *encoder.Doc {
 	return doc
 }
 
+func (NDPConfigV1Alpha1) Doc() *encoder.Doc {
+	doc := &encoder.Doc{
+		Type:        "NDPConfigV1Alpha1",
+		Comments:    [3]string{"" /* encoder.HeadComment */, "NDPConfigV1Alpha1 is a config document to configure handling of IPv6 Router Advertisements (NDP) on a network link." /* encoder.LineComment */, "" /* encoder.FootComment */},
+		Description: "NDPConfigV1Alpha1 is a config document to configure handling of IPv6 Router Advertisements (NDP) on a network link.\n\nBy default, Router Advertisements are handled on physical links which have no explicit IPv6 configuration\n(no DHCPv6 and no static IPv6 addresses): DNS servers advertised via RDNSS are used,\nand DHCPv6 is started when routers set the Managed flag.\n\nexamples:\n  - value: exampleNDPConfigV1Alpha1()\nalias: NDPConfig\nschemaRoot: true\nschemaMeta: v1alpha1/NDPConfig\n",
+		Fields: []encoder.Doc{
+			{
+				Type:   "Meta",
+				Inline: true,
+			},
+			{
+				Name:        "name",
+				Type:        "string",
+				Note:        "",
+				Description: "Name of the link (interface).",
+				Comments:    [3]string{"" /* encoder.HeadComment */, "Name of the link (interface)." /* encoder.LineComment */, "" /* encoder.FootComment */},
+			},
+			{
+				Name:        "enabled",
+				Type:        "bool",
+				Note:        "",
+				Description: "Enable or disable handling of Router Advertisements on the link.\n\nIf not set, Router Advertisements are handled only if the link is physical and has no explicit IPv6 configuration.\nSetting it to true handles them even on links with explicit IPv6 configuration.",
+				Comments:    [3]string{"" /* encoder.HeadComment */, "Enable or disable handling of Router Advertisements on the link." /* encoder.LineComment */, "" /* encoder.FootComment */},
+			},
+		},
+	}
+
+	doc.Fields[1].AddExample("", "enp0s2")
+
+	return doc
+}
+
 func (ResolverConfigV1Alpha1) Doc() *encoder.Doc {
 	doc := &encoder.Doc{
 		Type:        "ResolverConfig",
@@ -2959,6 +2991,7 @@ func GetFileDoc() *encoder.FileDoc {
 			LinkAliasConfigV1Alpha1{}.Doc(),
 			LinkSelector{}.Doc(),
 			LinkIngressConfigV1Alpha1{}.Doc(),
+			NDPConfigV1Alpha1{}.Doc(),
 			ResolverConfigV1Alpha1{}.Doc(),
 			NameserverConfig{}.Doc(),
 			SearchDomainsConfig{}.Doc(),

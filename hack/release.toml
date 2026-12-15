@@ -124,6 +124,15 @@ The tag must match the target version. Use a reference with just the tag to remo
 The existing `--*-image` flags accept repositories only and preserve a digest when the repository and tag match.
 """
 
+    [notes.20_ipv6_router_advertisements]
+        title = "IPv6 Router Advertisements"
+        description = """\
+Talos now handles IPv6 Router Advertisements on physical links without explicit IPv6 configuration (no DHCPv6 and no static IPv6 addresses):
+DNS servers advertised via RDNSS are used, and DHCPv6 is started while a router sets the Managed flag.
+
+The new `NDPConfig` document enables or disables this per link.
+"""
+
 [make_deps]
 
     [make_deps.tools]

@@ -56,6 +56,11 @@ func (ctrl *OperatorConfigController) Inputs() []controller.Input {
 			Kind:      controller.InputWeak,
 		},
 		{
+			Namespace: network.ConfigNamespaceName,
+			Type:      network.AddressSpecType,
+			Kind:      controller.InputWeak,
+		},
+		{
 			Namespace: config.NamespaceName,
 			Type:      config.MachineConfigType,
 			ID:        optional.Some(config.ActiveID),
@@ -333,18 +338,18 @@ func (ctrl *OperatorConfigController) Run(ctx context.Context, r controller.Runt
 								},
 								ConfigLayer: network.ConfigDefault,
 							})
-							// enable NDP operator on physical interfaces which don't have any explicit configuration and are not ignored
-							specs = append(specs, network.OperatorSpecSpec{
-								Operator:    network.OperatorNDP,
-								LinkName:    linkStatus.Metadata().ID(),
-								RequireUp:   true,
-								ConfigLayer: network.ConfigDefault,
-							})
 						}
 					}
 				}
 			}
 		}
+
+		ndpSpecs, err := ctrl.ndpSpecs(ctx, r, cfg, linkStatuses, linkNameResolver, ignoredInterfaces, specs)
+		if err != nil {
+			return err
+		}
+
+		specs = append(specs, ndpSpecs...)
 
 		// LLDP is a passive observation of the physical link, so it runs on every physical interface
 		// independently of the interface configuration. Bonds, VLANs and other virtual links are
@@ -384,6 +389,103 @@ func (ctrl *OperatorConfigController) Run(ctx context.Context, r controller.Runt
 
 		r.ResetRestartBackoff()
 	}
+}
+
+// ndpSpecs builds the NDP operator specs.
+//
+// Router Advertisements are handled on physical links which are not ignored and have no explicit IPv6
+// configuration: no DHCPv6 operator and no static global IPv6 address. NDPConfig documents enable or
+// disable it explicitly for a link.
+//
+//nolint:gocyclo
+func (ctrl *OperatorConfigController) ndpSpecs(
+	ctx context.Context,
+	r controller.Runtime,
+	cfg *config.MachineConfig,
+	linkStatuses safe.List[*network.LinkStatus],
+	linkNameResolver *network.LinkResolver,
+	ignoredInterfaces map[string]struct{},
+	specs []network.OperatorSpecSpec,
+) ([]network.OperatorSpecSpec, error) {
+	// in container mode links belong to the container's network namespace
+	if ctrl.V1Alpha1Mode == runtime.ModeContainer {
+		return nil, nil
+	}
+
+	explicitIPv6 := map[string]struct{}{}
+
+	for _, spec := range specs {
+		if spec.Operator == network.OperatorDHCP6 && spec.ConfigLayer != network.ConfigDefault {
+			explicitIPv6[spec.LinkName] = struct{}{}
+		}
+	}
+
+	addressSpecs, err := safe.ReaderList[*network.AddressSpec](ctx, r, resource.NewMetadata(network.ConfigNamespaceName, network.AddressSpecType, "", resource.VersionUndefined))
+	if err != nil {
+		return nil, fmt.Errorf("error listing address specs: %w", err)
+	}
+
+	for address := range addressSpecs.All() {
+		spec := address.TypedSpec()
+
+		switch spec.ConfigLayer {
+		case network.ConfigCmdline, network.ConfigMachineConfiguration, network.ConfigPlatform:
+		default:
+			continue
+		}
+
+		if addr := spec.Address.Addr(); addr.Is6() && !addr.IsLinkLocalUnicast() && !addr.IsLoopback() {
+			explicitIPv6[linkNameResolver.Resolve(spec.LinkName)] = struct{}{}
+		}
+	}
+
+	enabled := map[string]bool{}
+
+	if cfg != nil {
+		for _, ndpConfig := range cfg.Config().NetworkNDPConfigs() {
+			if value, ok := ndpConfig.Enabled().Get(); ok {
+				enabled[linkNameResolver.Resolve(ndpConfig.Name())] = value
+			}
+		}
+	}
+
+	var result []network.OperatorSpecSpec
+
+	for linkStatus := range linkStatuses.All() {
+		linkName := linkStatus.Metadata().ID()
+
+		if _, ignored := ignoredInterfaces[linkName]; ignored {
+			continue
+		}
+
+		layer := network.ConfigDefault
+
+		if value, ok := enabled[linkName]; ok {
+			if !value {
+				continue
+			}
+
+			layer = network.ConfigMachineConfiguration
+		} else {
+			// skip links which are already enslaved (e.g. by the kernel, like Azure accelerated networking VF enslaved to netvsc)
+			if !linkStatus.TypedSpec().Physical() || linkStatus.TypedSpec().MasterIndex != 0 {
+				continue
+			}
+
+			if _, explicit := explicitIPv6[linkName]; explicit {
+				continue
+			}
+		}
+
+		result = append(result, network.OperatorSpecSpec{
+			Operator:    network.OperatorNDP,
+			LinkName:    linkName,
+			RequireUp:   true,
+			ConfigLayer: layer,
+		})
+	}
+
+	return result, nil
 }
 
 //nolint:dupl
