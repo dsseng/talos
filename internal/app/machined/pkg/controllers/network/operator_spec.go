@@ -472,7 +472,7 @@ func (ctrl *OperatorSpecController) newOperator(logger *zap.Logger, spec *networ
 	case network.OperatorNDP:
 		logger = logger.With(zap.String("operator", "ndp"))
 
-		return operator.NewNDP(logger, spec.LinkName)
+		return operator.NewNDP(logger, spec.LinkName, nil)
 	default:
 		panic(fmt.Sprintf("unexpected operator %s", spec.Operator))
 	}

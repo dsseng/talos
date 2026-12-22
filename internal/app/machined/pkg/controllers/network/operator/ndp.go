@@ -9,11 +9,16 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
+	"os"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/mdlayher/ndp"
+	"github.com/siderolabs/gen/channel"
 	"go.uber.org/zap"
+	"golang.org/x/net/ipv6"
 
 	"github.com/siderolabs/talos/pkg/machinery/resources/network"
 )
@@ -194,9 +199,22 @@ func (d *NDP) LLDPNeighborSpecs() []network.LLDPNeighborSpec {
 }
 
 // OperatorSpecs implements Operator interface.
+//
+// The DHCPv6 operator runs while any router on the link sets the RA Managed flag.
 func (d *NDP) OperatorSpecs() []network.OperatorSpecSpec {
-       d.mu.Lock()
-       defer d.mu.Unlock()
+	if !d.current().managed {
+		return nil
+	}
 
-       return d.operators
+	return []network.OperatorSpecSpec{
+		{
+			Operator:  network.OperatorDHCP6,
+			LinkName:  d.linkName,
+			RequireUp: true,
+			DHCP6: network.DHCP6OperatorSpec{
+				RouteMetric: network.DefaultRouteMetric,
+			},
+			ConfigLayer: network.ConfigOperator,
+		},
+	}
 }
