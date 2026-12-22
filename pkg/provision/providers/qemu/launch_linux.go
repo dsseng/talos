@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/alexflint/go-filemutex"
@@ -195,8 +196,14 @@ func withNetworkContext(ctx context.Context, config *LaunchConfig, f func(config
 			// don't masquerade traffic with "broadcast" destination from the VM
 			//
 			// no need to clean up the rule, as CNI drops the whole chain
-			if err = ipt.InsertUnique("nat", cniChain, 1, "--destination", "255.255.255.255/32", "-j", "ACCEPT"); err != nil {
-				return fmt.Errorf("failed to insert iptables rule to allow broadcast traffic: %w", err)
+			//
+			// broadcast only exists in IPv4 networks
+			hasIPv4 := slices.ContainsFunc(config.Network.CIDRs, func(cidr netip.Prefix) bool { return cidr.Addr().Is4() })
+
+			if hasIPv4 {
+				if err = ipt.InsertUnique("nat", cniChain, 1, "--destination", "255.255.255.255/32", "-j", "ACCEPT"); err != nil {
+					return fmt.Errorf("failed to insert iptables rule to allow broadcast traffic: %w", err)
+				}
 			}
 
 			for _, cidr := range config.Network.NoMasqueradeCIDRs {
