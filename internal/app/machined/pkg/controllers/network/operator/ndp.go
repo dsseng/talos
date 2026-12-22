@@ -23,26 +23,105 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/resources/network"
 )
 
-// NDP watches NDP Router Advertisements on IPv6-capable links
-// and configures networking stack (DHCPv6, DNS) accordingly
+// NDPConn is the part of an NDP connection used by the NDP operator.
+type NDPConn interface {
+	ReadFrom() (ndp.Message, *ipv6.ControlMessage, netip.Addr, error)
+	SetReadDeadline(t time.Time) error
+	Close() error
+}
+
+// NDPListenerFactory opens an NDP connection on the named link.
+//
+// It returns the connection and the index of the link: messages received on other links are ignored.
+type NDPListenerFactory func(linkName string) (NDPConn, int, error)
+
+// ndpNonDefaultRouterValidity is how long the information of a router which is not a default
+// router (router lifetime zero) is kept without being re-advertised.
+//
+// It is the default AdvDefaultLifetime of RFC 4861 (3 * MaxRtrAdvInterval).
+const ndpNonDefaultRouterValidity = 1800 * time.Second
+
+type ndpDNSServer struct {
+	addr netip.Addr
+	// expiresAt is zero for servers with infinite lifetime.
+	expiresAt time.Time
+}
+
+type ndpRouter struct {
+	managed bool
+	// flagsExpireAt is the time after which the flags of the router no longer apply.
+	flagsExpireAt time.Time
+	dnsServers    []ndpDNSServer
+}
+
+// NDP watches Router Advertisements on a link and configures the networking stack accordingly:
+//
+//   - the DHCPv6 operator is started while any router sets the Managed flag;
+//   - RDNSS (RFC 8106) DNS servers are published as resolvers for their lifetime.
+//
+// Addresses (SLAAC) and default routes are configured by the kernel.
+//
+// TODO: Other flag (stateless DHCPv6 for DNS/NTP only) and DNSSL (search domains).
+//
+// Information is kept per router, so that several routers on the link are merged,
+// and each piece expires on its own lifetime.
 type NDP struct {
-	logger *zap.Logger
+	logger  *zap.Logger
+	factory NDPListenerFactory
 
 	linkName string
 
-	mu        sync.Mutex
-	resolvers []network.ResolverSpecSpec
-	operators []network.OperatorSpecSpec
-	///TODO: support Other flag, which should make hosts
-	// only request DNS/NTP data from DHCPv6, and not ask for addresses
+	mu      sync.Mutex
+	routers map[netip.Addr]*ndpRouter
+	// published is the information the specs are built from, updated as routers advertise and expire.
+	published ndpSnapshot
 }
 
-// NewNDP creates NDP operator.
-func NewNDP(logger *zap.Logger, linkName string) *NDP {
+// NewNDP creates NDP operator. A nil factory listens on ICMPv6 sockets.
+func NewNDP(logger *zap.Logger, linkName string, factory NDPListenerFactory) *NDP {
+	if factory == nil {
+		factory = listenNDP
+	}
+
 	return &NDP{
 		logger:   logger,
+		factory:  factory,
 		linkName: linkName,
+		routers:  map[netip.Addr]*ndpRouter{},
 	}
+}
+
+func listenNDP(linkName string) (NDPConn, int, error) {
+	iface, err := net.InterfaceByName(linkName)
+	if err != nil {
+		return nil, 0, fmt.Errorf("error looking up link: %w", err)
+	}
+
+	// The link-local address might not be ready yet (DAD), so listen on the unspecified address,
+	// which receives messages from all links: the control message is used to filter them.
+	conn, _, err := ndp.Listen(iface, ndp.Unspecified)
+	if err != nil {
+		return nil, 0, fmt.Errorf("error listening for NDP: %w", err)
+	}
+
+	var filter ipv6.ICMPFilter
+
+	filter.SetAll(true)
+	filter.Accept(ipv6.ICMPTypeRouterAdvertisement)
+
+	if err = conn.SetICMPFilter(&filter); err != nil {
+		conn.Close() //nolint:errcheck
+
+		return nil, 0, fmt.Errorf("error setting ICMPv6 filter: %w", err)
+	}
+
+	if err = conn.SetControlMessage(ipv6.FlagInterface|ipv6.FlagHopLimit, true); err != nil {
+		conn.Close() //nolint:errcheck
+
+		return nil, 0, fmt.Errorf("error enabling control messages: %w", err)
+	}
+
+	return conn, iface.Index, nil
 }
 
 // Prefix returns unique operator prefix which gets prepended to each spec.
@@ -50,113 +129,260 @@ func (d *NDP) Prefix() string {
 	return fmt.Sprintf("ndp/%s", d.linkName)
 }
 
-// Run the operator loop.
+// Run listens until the operator is stopped or the listener fails.
 //
-//nolint:gocyclo
+// The controller restarts the operator if it stops on its own.
 func (d *NDP) Run(ctx context.Context, notifyCh chan<- struct{}) {
-	iface, err := net.InterfaceByName(d.linkName)
-	if err != nil {
-		d.logger.Warn("link not found", zap.String("link", d.linkName))
-	}
+	defer d.forget(ctx, notifyCh)
 
-	conn, _, err := ndp.Listen(iface, ndp.Unspecified)
-	if err != nil {
-		d.logger.Error("failed to listen for NDP", zap.Any("interface", iface))
+	if ctx.Err() != nil {
 		return
 	}
 
-	routerLifetimeTimer := time.NewTimer(0)
-	// RDNSS DNS servers have a lifetime, and if not re-advertised
-	// within that period they should no longer be used
-	dnsLifetimeTimer := time.NewTimer(0)
-	ch := make(chan *ndp.RouterAdvertisement)
+	conn, ifIndex, err := d.factory(d.linkName)
+	if err == nil {
+		err = d.receive(ctx, conn, ifIndex, notifyCh)
+	}
 
-	go (func() {
-		for {
-			msg, _, _, err := conn.ReadFrom()
-			if err != nil {
-				if !errors.Is(err, net.ErrClosed) {
-					d.logger.Error("error receiving NDP messages", zap.Error(err))
-				}
+	if err != nil && ctx.Err() == nil {
+		d.logger.Warn("NDP listener failed", zap.String("link", d.linkName), zap.Error(err))
+	}
+}
 
-				break
-			}
+// receive reads until the connection or the context fails.
+//
+// The read deadline is the next expiry, so a single goroutine both receives and ages out information.
+func (d *NDP) receive(ctx context.Context, conn NDPConn, ifIndex int, notifyCh chan<- struct{}) error {
+	stop := context.AfterFunc(ctx, func() { conn.Close() }) //nolint:errcheck
 
-			ra, ok := msg.(*ndp.RouterAdvertisement)
-			if !ok {
+	defer func() {
+		stop()
+		conn.Close() //nolint:errcheck
+	}()
+
+	for ctx.Err() == nil {
+		if err := conn.SetReadDeadline(d.expire(ctx, notifyCh)); err != nil {
+			return err
+		}
+
+		msg, cm, src, err := conn.ReadFrom()
+		if err != nil {
+			if errors.Is(err, os.ErrDeadlineExceeded) {
 				continue
 			}
 
-			ch <- ra
+			return err
 		}
-	})()
 
-	for {
-		select {
-		case <-ctx.Done():
-			err := conn.Close()
-			if err != nil {
-				d.logger.Error("failed to close NDP listener", zap.String("interface", d.linkName), zap.Error(err))
+		ra, ok := msg.(*ndp.RouterAdvertisement)
+		if !ok {
+			continue
+		}
+
+		if reason := validateRA(cm, src, ifIndex); reason != "" {
+			d.logger.Debug("dropping router advertisement", zap.String("link", d.linkName), zap.Stringer("source", src), zap.String("reason", reason))
+
+			continue
+		}
+
+		if d.update(src, ra, time.Now()) && !channel.SendWithContext(ctx, notifyCh, struct{}{}) {
+			return ctx.Err()
+		}
+	}
+
+	return ctx.Err()
+}
+
+// validateRA checks a router advertisement as RFC 4861, section 6.1.2 requires
+// (the message itself is validated when it is parsed), returning why it is invalid.
+func validateRA(cm *ipv6.ControlMessage, src netip.Addr, ifIndex int) string {
+	switch {
+	case cm == nil:
+		return "no control message"
+	case cm.IfIndex != ifIndex:
+		return "received on another link"
+	case cm.HopLimit != ndp.HopLimit:
+		return "hop limit is not 255"
+	case !src.Is6() || !src.IsLinkLocalUnicast():
+		return "source is not link-local"
+	}
+
+	return ""
+}
+
+// update applies a router advertisement received at now, reporting whether the published specs changed.
+func (d *NDP) update(src netip.Addr, ra *ndp.RouterAdvertisement, now time.Time) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	src = src.WithZone("")
+
+	router := d.routers[src]
+	if router == nil {
+		router = &ndpRouter{}
+		d.routers[src] = router
+	}
+
+	router.managed = ra.ManagedConfiguration
+
+	validity := ra.RouterLifetime
+	if validity == 0 {
+		validity = ndpNonDefaultRouterValidity
+	}
+
+	router.flagsExpireAt = now.Add(validity)
+
+	// RFC 8106, section 5.3.1: servers are added or have their lifetime updated,
+	// a zero lifetime removes them, and servers not advertised keep their current lifetime.
+	for _, option := range ra.Options {
+		rdnss, ok := option.(*ndp.RecursiveDNSServer)
+		if !ok {
+			continue
+		}
+
+		for _, addr := range rdnss.Servers {
+			router.dnsServers = slices.DeleteFunc(router.dnsServers, func(server ndpDNSServer) bool { return server.addr == addr })
+
+			switch rdnss.Lifetime {
+			case 0:
+			case ndp.Infinity:
+				router.dnsServers = append(router.dnsServers, ndpDNSServer{addr: addr})
+			default:
+				router.dnsServers = append(router.dnsServers, ndpDNSServer{addr: addr, expiresAt: now.Add(rdnss.Lifetime)})
+			}
+		}
+	}
+
+	return d.publish(now)
+}
+
+// expire drops information which timed out, notifying the controller if specs changed,
+// and reports when the next piece of information expires (the zero time if none).
+func (d *NDP) expire(ctx context.Context, notifyCh chan<- struct{}) time.Time {
+	now := time.Now()
+
+	d.mu.Lock()
+
+	var next time.Time
+
+	nextExpiry := func(t time.Time) {
+		if !t.IsZero() && (next.IsZero() || t.Before(next)) {
+			next = t
+		}
+	}
+
+	for addr, router := range d.routers {
+		router.dnsServers = slices.DeleteFunc(router.dnsServers, func(server ndpDNSServer) bool {
+			return !server.expiresAt.IsZero() && !server.expiresAt.After(now)
+		})
+
+		if !router.flagsExpireAt.After(now) {
+			router.managed = false
+		}
+
+		if router.flagsExpireAt.After(now) {
+			nextExpiry(router.flagsExpireAt)
+		} else if len(router.dnsServers) == 0 {
+			delete(d.routers, addr)
+
+			continue
+		}
+
+		for _, server := range router.dnsServers {
+			nextExpiry(server.expiresAt)
+		}
+	}
+
+	changed := d.publish(now)
+
+	d.mu.Unlock()
+
+	if changed {
+		channel.SendWithContext(ctx, notifyCh, struct{}{})
+	}
+
+	return next
+}
+
+// forget discards observations and wakes the controller to remove the published specs.
+func (d *NDP) forget(ctx context.Context, notifyCh chan<- struct{}) {
+	d.mu.Lock()
+
+	clear(d.routers)
+
+	changed := d.publish(time.Now())
+
+	d.mu.Unlock()
+
+	if changed {
+		channel.SendWithContext(ctx, notifyCh, struct{}{})
+	}
+}
+
+type ndpSnapshot struct {
+	managed    bool
+	dnsServers []netip.Addr
+}
+
+func (s ndpSnapshot) equal(other ndpSnapshot) bool {
+	return s.managed == other.managed && slices.Equal(s.dnsServers, other.dnsServers)
+}
+
+// snapshot computes the information valid at now. It must be called with the lock held.
+//
+// DNS servers are ordered by router address, then in the order they were advertised.
+func (d *NDP) snapshot(now time.Time) ndpSnapshot {
+	var s ndpSnapshot
+
+	addrs := make([]netip.Addr, 0, len(d.routers))
+
+	for addr := range d.routers {
+		addrs = append(addrs, addr)
+	}
+
+	slices.SortFunc(addrs, netip.Addr.Compare)
+
+	for _, addr := range addrs {
+		router := d.routers[addr]
+
+		if router.managed && router.flagsExpireAt.After(now) {
+			s.managed = true
+		}
+
+		for _, server := range router.dnsServers {
+			if !server.expiresAt.IsZero() && !server.expiresAt.After(now) {
 				continue
 			}
-			return
-		case ra := <-ch:
-			fmt.Println("managed", d.linkName, ra.ManagedConfiguration, ra.RouterLifetime)
-			routerLifetimeTimer.Reset(ra.RouterLifetime)
 
-			///FIXME: what if there are multiple routers, each of which advertises RDNSS?
-			for _, o := range ra.Options {
-				rdnss, ok := o.(*ndp.RecursiveDNSServer)
-				if !ok {
-					continue
-				}
-
-				dnsLifetimeTimer.Reset(rdnss.Lifetime)
-
-				d.mu.Lock()
-				d.resolvers = []network.ResolverSpecSpec{
-					{
-						DNSServers:  rdnss.Servers,
-						ConfigLayer: network.ConfigOperator,
-					},
-				}
-				d.mu.Unlock()
+			if !slices.Contains(s.dnsServers, server.addr) {
+				s.dnsServers = append(s.dnsServers, server.addr)
 			}
-
-			if ra.ManagedConfiguration {
-				d.mu.Lock()
-				d.operators = []network.OperatorSpecSpec{
-					{
-						Operator:  network.OperatorDHCP6,
-						LinkName:  d.linkName,
-						RequireUp: true,
-						DHCP6: network.DHCP6OperatorSpec{
-							RouteMetric: network.DefaultRouteMetric, // FIXME: NDP RA metric
-						},
-						ConfigLayer: network.ConfigOperator,
-					},
-				}
-				d.mu.Unlock()
-			}
-
-			notifyCh <- struct{}{}
-		case <-routerLifetimeTimer.C:
-			fmt.Println("ra expired")
-			d.mu.Lock()
-			///TODO: Remove also Managed/Other and everything else derived from RA
-			d.resolvers = []network.ResolverSpecSpec{}
-			d.operators = []network.OperatorSpecSpec{}
-			d.mu.Unlock()
-
-			notifyCh <- struct{}{}
-		case <-dnsLifetimeTimer.C:
-			fmt.Println("rdnss expired")
-			d.mu.Lock()
-			d.resolvers = []network.ResolverSpecSpec{}
-			d.mu.Unlock()
-
-			notifyCh <- struct{}{}
 		}
+	}
+
+	return s
+}
+
+// publish updates the published information, reporting whether it changed. It must be called with the lock held.
+func (d *NDP) publish(now time.Time) bool {
+	s := d.snapshot(now)
+
+	if s.equal(d.published) {
+		return false
+	}
+
+	d.published = s
+
+	return true
+}
+
+func (d *NDP) current() ndpSnapshot {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	return ndpSnapshot{
+		managed:    d.published.managed,
+		dnsServers: slices.Clone(d.published.dnsServers),
 	}
 }
 
@@ -182,10 +408,18 @@ func (d *NDP) HostnameSpecs() []network.HostnameSpecSpec {
 
 // ResolverSpecs implements Operator interface.
 func (d *NDP) ResolverSpecs() []network.ResolverSpecSpec {
-	d.mu.Lock()
-	defer d.mu.Unlock()
+	s := d.current()
 
-	return d.resolvers
+	if len(s.dnsServers) == 0 {
+		return nil
+	}
+
+	return []network.ResolverSpecSpec{
+		{
+			DNSServers:  s.dnsServers,
+			ConfigLayer: network.ConfigOperator,
+		},
+	}
 }
 
 // TimeServerSpecs implements Operator interface.
