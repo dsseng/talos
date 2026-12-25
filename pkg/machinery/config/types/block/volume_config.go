@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/cosi-project/runtime/pkg/safe"
 	"github.com/cosi-project/runtime/pkg/state"
 	"github.com/siderolabs/gen/optional"
 	"github.com/siderolabs/go-pointer"
@@ -437,57 +436,30 @@ func ProvisioningRequested(p config.VolumeProvisioningConfig) bool {
 
 // RuntimeValidate implements config.RuntimeValidator interface.
 //
-// For the STATE and EPHEMERAL volumes it enforces "create-only" semantics for the volume type: an established
-// volume can't be switched between a disk partition and tmpfs (see config.ValidateSystemVolumeTypeChange).
+// It enforces "create-only" semantics for the volume type of the system volumes (see config.TypeLockedSystemVolumeNames):
+//   - STATE and EPHEMERAL can't be switched between a disk partition and tmpfs;
+//   - the backing of the promotable system volumes (ETCD, CRI, KUBELET, LOG) — a directory under EPHEMERAL
+//     vs. a dedicated partition — is fixed at cluster creation. Migrating an existing system volume to or from
+//     a dedicated partition would orphan its on-disk state (and, for etcd, risk quorum).
 //
-// For the promotable system volumes (ETCD, CRI, KUBELET, LOG) it enforces "create-only" semantics: the
-// backing of the volume — a directory under EPHEMERAL vs. a dedicated partition — is fixed at cluster
-// creation and cannot be changed on an already-provisioned node. Migrating an existing system volume
-// to or from a dedicated partition would orphan its on-disk state (and, for etcd, risk quorum), so it
-// is rejected here. Live migration may be supported later by a dedicated controller.
-//
-// The check compares the desired backing (partition if provisioning is requested, directory
-// otherwise) against the actual VolumeStatus. If the volume is not established yet (cluster creation
-// or boot, before the volume manager has processed it) there is nothing to conflict with, so it is
-// allowed.
+// The requested type is compared against the actual VolumeStatus. If the volume is not established yet
+// (cluster creation or boot, before the volume manager has processed it) there is nothing to conflict with,
+// so it is allowed.
 func (s *VolumeConfigV1Alpha1) RuntimeValidate(ctx context.Context, st state.State, mode validation.RuntimeMode, _ ...validation.Option) ([]string, error) {
-	if s.MetaName == constants.StatePartitionLabel || s.MetaName == constants.EphemeralPartitionLabel {
-		return nil, config.ValidateSystemVolumeTypeChange(ctx, st, mode, s.MetaName, s.Type().ValueOr(block.VolumeTypePartition))
-	}
-
-	if !slices.Contains(config.PromotableSystemVolumeNames, s.MetaName) {
+	if !slices.Contains(config.TypeLockedSystemVolumeNames, s.MetaName) {
 		return nil, nil
 	}
 
-	desiredType := block.VolumeTypeDirectory
-	if ProvisioningRequested(s.ProvisioningSpec) {
-		desiredType = block.VolumeTypePartition
+	requestedType := config.DefaultSystemVolumeType(s.MetaName)
+
+	switch {
+	case s.MetaName == constants.StatePartitionLabel || s.MetaName == constants.EphemeralPartitionLabel:
+		requestedType = s.Type().ValueOr(requestedType)
+	case ProvisioningRequested(s.ProvisioningSpec):
+		requestedType = block.VolumeTypePartition
 	}
 
-	volumeStatus, err := safe.StateGetByID[*block.VolumeStatus](ctx, st, s.MetaName)
-	if err != nil {
-		if state.IsNotFoundError(err) {
-			// the volume is not established yet (cluster creation / boot): nothing to conflict with.
-			return nil, nil
-		}
-
-		return nil, err
-	}
-
-	// only compare against a settled volume; an in-flight volume is not yet established.
-	if volumeStatus.TypedSpec().Phase != block.VolumePhaseReady {
-		return nil, nil
-	}
-
-	if currentType := volumeStatus.TypedSpec().Type; currentType != desiredType {
-		return nil, fmt.Errorf(
-			"the backing of the %q system volume cannot be changed after creation (current: %s, requested: %s); "+
-				"migrating an existing system volume to or from a dedicated partition is not supported",
-			s.MetaName, currentType, desiredType,
-		)
-	}
-
-	return nil, nil
+	return nil, config.ValidateSystemVolumeTypeChange(ctx, st, mode, s.MetaName, requestedType)
 }
 
 // Provisioning implements config.VolumeConfig interface.

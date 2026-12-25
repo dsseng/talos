@@ -29,7 +29,6 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/kernel"
 	"github.com/siderolabs/talos/pkg/machinery/kubelet"
 	"github.com/siderolabs/talos/pkg/machinery/nethelpers"
-	"github.com/siderolabs/talos/pkg/machinery/resources/block"
 	"github.com/siderolabs/talos/pkg/machinery/resources/hardware"
 	"github.com/siderolabs/talos/pkg/machinery/resources/network"
 	"github.com/siderolabs/talos/pkg/machinery/resources/runtime"
@@ -381,54 +380,24 @@ func workloadMemoryLimitWarnings(roots []workloadMemoryRoot, capacity, reserved 
 //
 // This is the runtime-context counterpart to validateContainer: it performs validation which only
 // makes sense for the whole configuration (vs. individual documents) and which requires runtime
-// state. In particular, it detects a promotable system volume (ETCD, CRI, KUBELET, LOG) whose backing
-// VolumeConfig document has been removed while the volume is still backed by a live dedicated
-// partition. The per-document VolumeConfig.RuntimeValidate cannot catch this because a removed
+// state. In particular, it detects a type-locked system volume (STATE, EPHEMERAL, ETCD, CRI, KUBELET, LOG)
+// whose VolumeConfig document has been removed while the established volume has a different type
+// than the default one (e.g. a dedicated partition or tmpfs). The per-document VolumeConfig.RuntimeValidate cannot catch this because a removed
 // document is no longer part of the container.
 func (container *Container) runtimeValidateContainer(ctx context.Context, st state.State, mode validation.RuntimeMode) error {
 	var errs *multierror.Error
 
 	volumes := container.Volumes()
 
-	for _, name := range []string{constants.StatePartitionLabel, constants.EphemeralPartitionLabel} {
+	for _, name := range configconfig.TypeLockedSystemVolumeNames {
 		if _, present := volumes.ByName(name); present {
 			// the document is still present: VolumeConfig.RuntimeValidate handles any type conflict.
 			continue
 		}
 
-		// with the document removed, the volume falls back to the default (partition) type.
-		if err := configconfig.ValidateSystemVolumeTypeChange(ctx, st, mode, name, block.VolumeTypePartition); err != nil {
+		// with the document removed, the volume falls back to its default type.
+		if err := configconfig.ValidateSystemVolumeTypeChange(ctx, st, mode, name, configconfig.DefaultSystemVolumeType(name)); err != nil {
 			errs = multierror.Append(errs, fmt.Errorf("%w; the VolumeConfig document cannot be removed", err))
-		}
-	}
-
-	for _, name := range configconfig.PromotableSystemVolumeNames {
-		if _, present := volumes.ByName(name); present {
-			// the document is still present: VolumeConfig.RuntimeValidate handles any backing conflict.
-			continue
-		}
-
-		volumeStatus, err := safe.StateGetByID[*block.VolumeStatus](ctx, st, name)
-		if err != nil {
-			if state.IsNotFoundError(err) {
-				// the volume was never established (cluster creation / boot): nothing to conflict with.
-				continue
-			}
-
-			return err
-		}
-
-		// only compare against a settled volume; an in-flight volume is not yet established.
-		if volumeStatus.TypedSpec().Phase != block.VolumePhaseReady {
-			continue
-		}
-
-		if volumeStatus.TypedSpec().Type == block.VolumeTypePartition {
-			errs = multierror.Append(errs, fmt.Errorf(
-				"the %q system volume is backed by a dedicated partition and its VolumeConfig cannot be removed; "+
-					"migrating a system volume off a dedicated partition is not supported",
-				name,
-			))
 		}
 	}
 

@@ -19,6 +19,7 @@ import (
 	"github.com/siderolabs/talos/pkg/machinery/config/encoder"
 	"github.com/siderolabs/talos/pkg/machinery/config/merge"
 	"github.com/siderolabs/talos/pkg/machinery/config/types/block"
+	"github.com/siderolabs/talos/pkg/machinery/config/validation"
 	"github.com/siderolabs/talos/pkg/machinery/constants"
 	blockres "github.com/siderolabs/talos/pkg/machinery/resources/block"
 )
@@ -661,6 +662,7 @@ func TestVolumeConfigRuntimeValidate(t *testing.T) {
 
 		volumeID     string
 		provisioning bool
+		inContainer  bool
 
 		// current volume to seed into the state (skipped if seedStatus is false).
 		seedStatus   bool
@@ -677,8 +679,7 @@ func TestVolumeConfigRuntimeValidate(t *testing.T) {
 			currentType:  blockres.VolumeTypeDirectory,
 			currentPhase: blockres.VolumePhaseReady,
 
-			expectedError: `the backing of the "ETCD" system volume cannot be changed after creation (current: directory, requested: partition); ` +
-				`migrating an existing system volume to or from a dedicated partition is not supported`,
+			expectedError: `the type of the "ETCD" system volume cannot be changed after creation (current: directory, requested: partition)`,
 		},
 		{
 			name:         "demote running partition volume is rejected",
@@ -688,8 +689,7 @@ func TestVolumeConfigRuntimeValidate(t *testing.T) {
 			currentType:  blockres.VolumeTypePartition,
 			currentPhase: blockres.VolumePhaseReady,
 
-			expectedError: `the backing of the "KUBELET" system volume cannot be changed after creation (current: partition, requested: directory); ` +
-				`migrating an existing system volume to or from a dedicated partition is not supported`,
+			expectedError: `the type of the "KUBELET" system volume cannot be changed after creation (current: partition, requested: directory)`,
 		},
 		{
 			name:         "matching partition is allowed",
@@ -722,8 +722,17 @@ func TestVolumeConfigRuntimeValidate(t *testing.T) {
 			currentPhase: blockres.VolumePhaseWaiting,
 		},
 		{
-			name:         "non-promotable volume is ignored",
-			volumeID:     constants.EphemeralPartitionLabel,
+			name:         "promotion in container mode is ignored",
+			volumeID:     constants.EtcdDataVolumeID,
+			provisioning: true,
+			inContainer:  true,
+			seedStatus:   true,
+			currentType:  blockres.VolumeTypeDirectory,
+			currentPhase: blockres.VolumePhaseReady,
+		},
+		{
+			name:         "non-type-locked volume is ignored",
+			volumeID:     constants.ImageCachePartitionLabel,
 			provisioning: true,
 			seedStatus:   true,
 			currentType:  blockres.VolumeTypeDirectory,
@@ -750,7 +759,12 @@ func TestVolumeConfigRuntimeValidate(t *testing.T) {
 				c.ProvisioningSpec.ProvisioningMaxSize = block.MustSize("50GiB")
 			}
 
-			_, err := c.RuntimeValidate(ctx, st, validationMode{})
+			var mode validation.RuntimeMode = validationMode{}
+			if test.inContainer {
+				mode = containerValidationMode{}
+			}
+
+			_, err := c.RuntimeValidate(ctx, st, mode)
 
 			if test.expectedError == "" {
 				require.NoError(t, err)
@@ -783,7 +797,7 @@ func TestVolumeConfigRuntimeValidateTypeChange(t *testing.T) {
 			currentType:  blockres.VolumeTypePartition,
 			currentPhase: blockres.VolumePhaseReady,
 
-			expectedError: `the type of the "STATE" system volume cannot be changed at runtime (current: partition, requested: tmpfs)`,
+			expectedError: `the type of the "STATE" system volume cannot be changed after creation (current: partition, requested: tmpfs)`,
 		},
 		{
 			name:         "tmpfs to disk EPHEMERAL is rejected",
@@ -793,7 +807,7 @@ func TestVolumeConfigRuntimeValidateTypeChange(t *testing.T) {
 			currentType:  blockres.VolumeTypeTmpfs,
 			currentPhase: blockres.VolumePhaseReady,
 
-			expectedError: `the type of the "EPHEMERAL" system volume cannot be changed at runtime (current: tmpfs, requested: partition)`,
+			expectedError: `the type of the "EPHEMERAL" system volume cannot be changed after creation (current: tmpfs, requested: partition)`,
 		},
 		{
 			name:         "located but not ready volume is rejected",
@@ -803,7 +817,7 @@ func TestVolumeConfigRuntimeValidateTypeChange(t *testing.T) {
 			currentType:  blockres.VolumeTypePartition,
 			currentPhase: blockres.VolumePhaseProvisioned,
 
-			expectedError: `the type of the "EPHEMERAL" system volume cannot be changed at runtime (current: partition, requested: tmpfs)`,
+			expectedError: `the type of the "EPHEMERAL" system volume cannot be changed after creation (current: partition, requested: tmpfs)`,
 		},
 		{
 			name:         "volume failed after being located is rejected",
@@ -814,7 +828,7 @@ func TestVolumeConfigRuntimeValidateTypeChange(t *testing.T) {
 			currentPhase: blockres.VolumePhaseFailed,
 			preFailPhase: blockres.VolumePhasePrepared,
 
-			expectedError: `the type of the "STATE" system volume cannot be changed at runtime (current: partition, requested: tmpfs)`,
+			expectedError: `the type of the "STATE" system volume cannot be changed after creation (current: partition, requested: tmpfs)`,
 		},
 		{
 			name:         "missing STATE before the config is acquired is allowed",
@@ -965,4 +979,12 @@ func (validationMode) RequiresInstall() bool {
 
 func (validationMode) InContainer() bool {
 	return false
+}
+
+type containerValidationMode struct {
+	validationMode
+}
+
+func (containerValidationMode) InContainer() bool {
+	return true
 }

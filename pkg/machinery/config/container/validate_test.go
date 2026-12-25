@@ -553,8 +553,7 @@ func TestRuntimeValidateSystemVolumeBacking(t *testing.T) {
 			currentType:  blockres.VolumeTypePartition,
 			currentPhase: blockres.VolumePhaseReady,
 
-			expectedErrorContains: `the "KUBELET" system volume is backed by a dedicated partition and its VolumeConfig cannot be removed; ` +
-				`migrating a system volume off a dedicated partition is not supported`,
+			expectedErrorContains: `the type of the "KUBELET" system volume cannot be changed after creation (current: partition, requested: directory); the VolumeConfig document cannot be removed`,
 		},
 		{
 			name:         "removing config of a ready directory volume is allowed",
@@ -582,7 +581,7 @@ func TestRuntimeValidateSystemVolumeBacking(t *testing.T) {
 			currentType:  blockres.VolumeTypePartition,
 			currentPhase: blockres.VolumePhaseReady,
 
-			expectedErrorContains: `the backing of the "KUBELET" system volume cannot be changed after creation (current: partition, requested: directory)`,
+			expectedErrorContains: `the type of the "KUBELET" system volume cannot be changed after creation (current: partition, requested: directory)`,
 		},
 		{
 			name:         "matching present partition config is allowed",
@@ -653,7 +652,7 @@ func TestRuntimeValidateSystemVolumeTypeChange(t *testing.T) {
 			currentType:   blockres.VolumeTypeTmpfs,
 			currentPhase:  blockres.VolumePhaseReady,
 
-			expectedErrorContains: `the type of the "EPHEMERAL" system volume cannot be changed at runtime (current: tmpfs, requested: partition); ` +
+			expectedErrorContains: `the type of the "EPHEMERAL" system volume cannot be changed after creation (current: tmpfs, requested: partition); ` +
 				`the VolumeConfig document cannot be removed`,
 		},
 		{
@@ -662,7 +661,7 @@ func TestRuntimeValidateSystemVolumeTypeChange(t *testing.T) {
 			currentType:   blockres.VolumeTypePartition,
 			currentPhase:  blockres.VolumePhaseReady,
 
-			expectedErrorContains: `the type of the "EPHEMERAL" system volume cannot be changed at runtime (current: partition, requested: tmpfs)`,
+			expectedErrorContains: `the type of the "EPHEMERAL" system volume cannot be changed after creation (current: partition, requested: tmpfs)`,
 		},
 		{
 			name:          "keeping the tmpfs document is allowed",
